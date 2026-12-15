@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { QRCodeCanvas } from 'qrcode.react'
 import {
   Plus, ExternalLink, Download, Edit, Trash2, LogOut,
-  Eye, Copy, Check, QrCode, Search, X
+  Eye, Copy, Check, QrCode, Search, X, Files
 } from 'lucide-react'
 import { supabase } from '../supabaseClient'
 
@@ -48,9 +48,28 @@ export default function Dashboard() {
     setTimeout(() => setCopiedId(null), 2000)
   }
 
-  const deleteCard = async (id) => {
+  const duplicateCard = async (card) => {
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) return
+    const { id, created_at, views_count, ...rest } = card
+    const newSlug = `${card.slug}-copy-${Math.floor(100 + Math.random() * 900)}`
+    const { data, error } = await supabase
+      .from('cards')
+      .insert([{ ...rest, slug: newSlug, full_name: `${card.full_name} (Copy)`, seller_id: user.id }])
+      .select()
+      .single()
+
+    if (!error && data) {
+      setCards([data, ...cards])
+    }
+  }
+
+  const deleteCard = async (id, slug) => {
     if (!confirm('Delete this card permanently?')) return
     await supabase.from('cards').delete().eq('id', id)
+    try {
+      localStorage.removeItem(`vcard_cache_${slug}`)
+    } catch {}
     setCards(cards.filter((c) => c.id !== id))
   }
 
@@ -176,7 +195,14 @@ export default function Dashboard() {
                           <Edit className="w-3.5 h-3.5" /> Edit
                         </Link>
                         <button
-                          onClick={() => deleteCard(card.id)}
+                          onClick={() => duplicateCard(card)}
+                          className="inline-flex items-center gap-1 text-xs bg-zinc-100 hover:bg-zinc-200 px-2.5 py-1.5 rounded-lg font-medium"
+                          title="Clone card for team member"
+                        >
+                          <Files className="w-3.5 h-3.5" /> Clone
+                        </button>
+                        <button
+                          onClick={() => deleteCard(card.id, card.slug)}
                           className="inline-flex items-center gap-1 text-xs bg-red-50 text-red-600 hover:bg-red-100 px-2.5 py-1.5 rounded-lg"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
