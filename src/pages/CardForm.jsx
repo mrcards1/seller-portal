@@ -1,22 +1,14 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams, Link } from 'react-router-dom'
 import {
-  Upload, Check, Plus, Trash2, Smartphone, Image as ImageIcon,
-  Loader2, ArrowUp, ArrowDown, Link2
+  Upload, Plus, Trash2, Smartphone, Image as ImageIcon,
+  Loader2, ArrowUp, ArrowDown, Link2, Sparkles
 } from 'lucide-react'
 import { supabase } from '../supabaseClient'
-import { BG_PATTERNS, getBackgroundStyle, isLightHex } from '../utils/bgPatterns'
-
-const BG_COLOR_SWATCHES = [
-  '#09090b', // Matte Black
-  '#0f172a', // Deep Navy
-  '#1e1b4b', // Royal Indigo
-  '#14532d', // Emerald Dark
-  '#450a0a', // Burgundy Dark
-  '#f4f4f5', // Soft Light Gray
-  '#ffffff', // Pure White
-  '#fef3c7', // Warm Cream
-]
+import {
+  BG_PATTERNS, THEME_PRESETS, getBackgroundStyle,
+  isLightHex, normalizeHex, getContrastText
+} from '../utils/bgPatterns'
 
 const LINK_ICONS = [
   { id: 'link', label: '🌐 Website / Any Link' },
@@ -38,7 +30,6 @@ const QUICK_PRESETS = [
   { label: 'Book Appointment', icon: 'booking', url: 'https://' },
 ]
 
-// Fast browser-side image compression for instant uploads & fast mobile loading
 function compressImage(file, maxWidth = 1200, quality = 0.82) {
   return new Promise((resolve) => {
     if (!file.type.startsWith('image/') || file.type === 'image/gif') {
@@ -112,7 +103,8 @@ export default function CardForm() {
           setForm((prev) => ({
             ...prev,
             ...data,
-            bg_color: data.bg_color || '#09090b',
+            theme_color: normalizeHex(data.theme_color, '#2563eb'),
+            bg_color: normalizeHex(data.bg_color, '#09090b'),
             bg_pattern: data.bg_pattern || 'none',
             custom_links: Array.isArray(data.custom_links) ? data.custom_links : [],
             services: Array.isArray(data.services) ? data.services : [],
@@ -122,6 +114,15 @@ export default function CardForm() {
       })
     }
   }, [id])
+
+  const applyThemePreset = (preset) => {
+    setForm((prev) => ({
+      ...prev,
+      bg_color: preset.bg_color,
+      bg_pattern: preset.bg_pattern,
+      theme_color: preset.theme_color,
+    }))
+  }
 
   const uploadFileToSupabase = async (file, maxWidth = 1200) => {
     const compressed = await compressImage(file, maxWidth, 0.82)
@@ -264,6 +265,8 @@ export default function CardForm() {
     const payload = {
       ...form,
       slug: cleanSlug,
+      bg_color: normalizeHex(form.bg_color, '#09090b'),
+      theme_color: normalizeHex(form.theme_color, '#2563eb'),
       custom_links: cleanedLinks,
       enable_lead_form: false,
       seller_id: user.id,
@@ -277,6 +280,7 @@ export default function CardForm() {
     if (dbError) setError(dbError.message)
     else {
       try {
+        localStorage.removeItem(`vcard_v3_${cleanSlug}`)
         localStorage.removeItem(`vcard_cache_${cleanSlug}`)
       } catch {}
       navigate('/dashboard')
@@ -285,8 +289,11 @@ export default function CardForm() {
 
   const updateField = (key, value) => setForm({ ...form, [key]: value })
 
-  const previewLight = isLightHex(form.bg_color)
-  const previewBgStyle = getBackgroundStyle(form.bg_color, form.bg_pattern, form.theme_color)
+  const safeBg = normalizeHex(form.bg_color, '#09090b')
+  const safeAccent = normalizeHex(form.theme_color, '#2563eb')
+  const previewLight = isLightHex(safeBg)
+  const previewText = getContrastText(safeAccent)
+  const previewBgStyle = getBackgroundStyle(safeBg, form.bg_pattern, safeAccent)
 
   return (
     <div className="min-h-screen bg-zinc-100">
@@ -295,7 +302,7 @@ export default function CardForm() {
           <h1 className="text-lg font-bold text-zinc-900">
             {id ? 'Edit Digital Card' : 'New Digital Card'}
           </h1>
-          <p className="text-xs text-zinc-500">Custom background colors, patterns & instant dynamic QR</p>
+          <p className="text-xs text-zinc-500">8 one-click themes, custom patterns & instant dynamic QR</p>
         </div>
         <div className="flex items-center gap-3">
           <Link to="/dashboard" className="px-3.5 py-2 text-sm text-zinc-600 hover:text-zinc-900">
@@ -318,7 +325,7 @@ export default function CardForm() {
           <div className="flex gap-1.5 bg-zinc-100 p-1 rounded-xl mb-6 overflow-x-auto">
             {[
               { id: 'basic', label: '1. Identity & Photos' },
-              { id: 'theme', label: '2. Background & Style' },
+              { id: 'theme', label: '2. Themes & Colors' },
               { id: 'links', label: `3. Custom Links (${form.custom_links.length})` },
               { id: 'contact', label: '4. Socials & Extras' },
             ].map((t) => (
@@ -394,7 +401,7 @@ export default function CardForm() {
                       )}
                       <label className="inline-flex items-center justify-center gap-1.5 w-full rounded-lg bg-zinc-950 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 cursor-pointer">
                         {uploadingField === item.key ? (
-                          <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Compressing...</>
+                          <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Uploading...</>
                         ) : (
                           <><Upload className="w-3.5 h-3.5" /> {form[item.key] ? 'Replace' : 'Upload'}</>
                         )}
@@ -417,37 +424,81 @@ export default function CardForm() {
               </>
             )}
 
-            {/* TAB 2: Full-Profile Background Color, Pattern & Accent Color */}
+            {/* TAB 2: 8 One-Click Themes + Custom Colors & Patterns */}
             {activeTab === 'theme' && (
               <div className="space-y-6">
                 <div>
-                  <label className="block text-xs font-bold uppercase text-zinc-500 mb-2">
-                    1. Full Page Background Color
+                  <label className="flex items-center gap-1.5 text-xs font-bold uppercase text-zinc-500 mb-2.5">
+                    <Sparkles className="w-3.5 h-3.5" /> One-Click Theme Presets
                   </label>
-                  <div className="flex flex-wrap items-center gap-2.5 mb-3">
-                    {BG_COLOR_SWATCHES.map((hex) => (
-                      <button
-                        type="button"
-                        key={hex}
-                        onClick={() => updateField('bg_color', hex)}
-                        style={{ backgroundColor: hex }}
-                        className={`w-9 h-9 rounded-full border-2 transition ${
-                          form.bg_color.toLowerCase() === hex ? 'border-blue-500 scale-110 shadow' : 'border-zinc-300'
-                        }`}
-                        title={hex}
-                      />
-                    ))}
-                    <div className="flex items-center gap-1.5 ml-auto">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    {THEME_PRESETS.map((preset) => {
+                      const active =
+                        safeBg === preset.bg_color &&
+                        safeAccent === preset.theme_color &&
+                        form.bg_pattern === preset.bg_pattern
+                      return (
+                        <button
+                          type="button"
+                          key={preset.id}
+                          onClick={() => applyThemePreset(preset)}
+                          className={`p-2.5 rounded-xl border text-left transition ${
+                            active ? 'border-zinc-950 ring-2 ring-zinc-950/20' : 'border-zinc-200 hover:border-zinc-400'
+                          }`}
+                        >
+                          <div
+                            style={getBackgroundStyle(preset.bg_color, preset.bg_pattern, preset.theme_color)}
+                            className="h-10 rounded-lg mb-2 flex items-center justify-center border border-black/10"
+                          >
+                            <span
+                              style={{ backgroundColor: preset.theme_color }}
+                              className="w-4 h-4 rounded-full border border-white shadow"
+                            />
+                          </div>
+                          <p className="text-xs font-semibold text-zinc-900 truncate">{preset.name}</p>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+
+                <div className="grid sm:grid-cols-2 gap-4 pt-2 border-t border-zinc-100">
+                  <div>
+                    <label className="block text-xs font-bold uppercase text-zinc-500 mb-2">
+                      Page Background Color
+                    </label>
+                    <div className="flex items-center gap-2">
                       <input
                         type="color"
-                        value={form.bg_color}
+                        value={safeBg}
                         onChange={(e) => updateField('bg_color', e.target.value)}
-                        className="h-9 w-11 rounded-lg border border-zinc-300 p-0.5 cursor-pointer"
+                        className="h-10 w-14 rounded-lg border border-zinc-300 p-0.5 cursor-pointer"
                       />
                       <input
                         value={form.bg_color}
                         onChange={(e) => updateField('bg_color', e.target.value)}
-                        className="w-24 rounded-lg border border-zinc-300 px-2.5 py-1.5 text-xs font-mono"
+                        placeholder="#09090b"
+                        className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-xs font-mono"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold uppercase text-zinc-500 mb-2">
+                      Brand Button & Accent Color
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="color"
+                        value={safeAccent}
+                        onChange={(e) => updateField('theme_color', e.target.value)}
+                        className="h-10 w-14 rounded-lg border border-zinc-300 p-0.5 cursor-pointer"
+                      />
+                      <input
+                        value={form.theme_color}
+                        onChange={(e) => updateField('theme_color', e.target.value)}
+                        placeholder="#2563eb"
+                        className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-xs font-mono"
                       />
                     </div>
                   </div>
@@ -455,47 +506,27 @@ export default function CardForm() {
 
                 <div>
                   <label className="block text-xs font-bold uppercase text-zinc-500 mb-2">
-                    2. Background Pattern Overlay
+                    Background Pattern Overlay
                   </label>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {BG_PATTERNS.map((pat) => (
                       <button
                         type="button"
                         key={pat.id}
                         onClick={() => updateField('bg_pattern', pat.id)}
-                        className={`p-3 rounded-xl border text-left transition flex items-center gap-2.5 ${
+                        className={`p-2.5 rounded-xl border text-left transition flex items-center gap-2 ${
                           form.bg_pattern === pat.id
                             ? 'border-zinc-950 bg-zinc-950 text-white'
                             : 'border-zinc-200 hover:border-zinc-400'
                         }`}
                       >
                         <div
-                          style={getBackgroundStyle(form.bg_color, pat.id, form.theme_color)}
-                          className="w-8 h-8 rounded-lg border border-white/20 shrink-0"
+                          style={getBackgroundStyle(safeBg, pat.id, safeAccent)}
+                          className="w-6 h-6 rounded-md border border-white/20 shrink-0"
                         />
-                        <span className="text-xs font-semibold">{pat.name}</span>
+                        <span className="text-[11px] font-semibold truncate">{pat.name}</span>
                       </button>
                     ))}
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold uppercase text-zinc-500 mb-2">
-                    3. Brand Button & Highlight Color
-                  </label>
-                  <div className="flex items-center gap-2.5">
-                    <input
-                      type="color"
-                      value={form.theme_color}
-                      onChange={(e) => updateField('theme_color', e.target.value)}
-                      className="h-10 w-14 rounded-lg border border-zinc-300 p-0.5 cursor-pointer"
-                    />
-                    <input
-                      value={form.theme_color}
-                      onChange={(e) => updateField('theme_color', e.target.value)}
-                      className="w-32 rounded-xl border border-zinc-300 px-3 py-2 text-xs font-mono"
-                    />
-                    <span className="text-xs text-zinc-500">Used for Save Contact button, badges & spotlight glow</span>
                   </div>
                 </div>
               </div>
@@ -644,7 +675,6 @@ export default function CardForm() {
                   </div>
                 </div>
 
-                {/* Featured Offerings */}
                 <div>
                   <div className="flex items-center justify-between mb-2">
                     <label className="text-sm font-semibold text-zinc-800">Featured Offerings / Price List</label>
@@ -666,7 +696,6 @@ export default function CardForm() {
                   </div>
                 </div>
 
-                {/* Photo Gallery */}
                 <div>
                   <div className="flex items-center justify-between mb-2">
                     <label className="text-sm font-semibold text-zinc-800">Photo Gallery</label>
@@ -692,7 +721,7 @@ export default function CardForm() {
           </form>
         </div>
 
-        {/* Live Phone Preview with Full Background Color + Pattern */}
+        {/* Live Phone Preview */}
         <div className="lg:col-span-5 sticky top-20">
           <div className="flex items-center justify-center gap-1.5 text-xs font-semibold text-zinc-500 mb-2">
             <Smartphone className="w-3.5 h-3.5" /> Live Mobile Preview
@@ -706,7 +735,7 @@ export default function CardForm() {
                 previewLight ? 'bg-white/95 text-zinc-900 border-black/10' : 'bg-zinc-900/90 text-white border-white/10'
               }`}
             >
-              <div style={{ backgroundColor: form.theme_color }} className="h-28 relative overflow-hidden">
+              <div style={{ backgroundColor: safeAccent }} className="h-28 relative overflow-hidden">
                 {form.banner_url && <img src={form.banner_url} alt="Cover" className="w-full h-full object-cover" />}
                 {form.logo_url && <img src={form.logo_url} alt="Logo" className="absolute top-2.5 left-2.5 h-7 w-auto object-contain bg-white/95 rounded-lg px-2 py-0.5 shadow" />}
               </div>
@@ -722,8 +751,8 @@ export default function CardForm() {
                   />
                 ) : (
                   <div
-                    style={{ backgroundColor: form.theme_color }}
-                    className={`w-20 h-20 mx-auto rounded-full border-4 shadow flex items-center justify-center text-2xl font-bold text-white ${
+                    style={{ backgroundColor: safeAccent, color: previewText }}
+                    className={`w-20 h-20 mx-auto rounded-full border-4 shadow flex items-center justify-center text-2xl font-bold ${
                       previewLight ? 'border-white' : 'border-zinc-900'
                     }`}
                   >
@@ -734,7 +763,10 @@ export default function CardForm() {
                 <p className="text-xs opacity-75">{form.job_title || 'Designation'} {form.company ? `• ${form.company}` : ''}</p>
                 {form.bio && <p className="text-[11px] opacity-65 mt-1.5 line-clamp-2">{form.bio}</p>}
 
-                <div style={{ backgroundColor: form.theme_color }} className="mt-3 py-2 rounded-xl text-white text-xs font-semibold">
+                <div
+                  style={{ backgroundColor: safeAccent, color: previewText }}
+                  className="mt-3 py-2 rounded-xl text-xs font-semibold"
+                >
                   Save Contact
                 </div>
 
@@ -743,7 +775,7 @@ export default function CardForm() {
                     {form.custom_links.map((lk, i) => (
                       <div
                         key={i}
-                        style={lk.highlight ? { backgroundColor: form.theme_color, color: '#fff' } : {}}
+                        style={lk.highlight ? { backgroundColor: safeAccent, color: previewText } : {}}
                         className={`px-3 py-2 rounded-xl text-xs font-semibold flex justify-between items-center ${
                           lk.highlight ? '' : previewLight ? 'bg-zinc-100 text-zinc-900' : 'bg-white/10 text-white'
                         }`}
