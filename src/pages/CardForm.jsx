@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useNavigate, useParams, Link } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams, Link } from 'react-router-dom'
 import {
   Upload, Plus, Trash2, Smartphone, Image as ImageIcon,
   Loader2, ArrowUp, ArrowDown, Link2, Sparkles, UserPlus, Share2
@@ -7,26 +7,28 @@ import {
 import { supabase } from '../supabaseClient'
 import {
   BG_PATTERNS, THEME_PRESETS, getBackgroundStyle,
-  isLightHex, normalizeHex, getContrastText, detectBrandIconKey
+  isLightHex, normalizeHex, getContrastText
 } from '../utils/bgPatterns'
-import { BRAND_ICONS } from './PublicCard'
+import BrandLogo, { detectBrandKey } from '../components/BrandLogo'
 
 const ICON_CHOICES = [
-  { id: 'auto', label: '✨ Auto-Detect from Name/URL' },
-  { id: 'instagram', label: '📸 Instagram' },
-  { id: 'review', label: '⭐ Google Review' },
-  { id: 'whatsapp', label: '💬 WhatsApp Link / Group' },
-  { id: 'menu', label: '🍽️ Menu / Catalogue' },
-  { id: 'youtube', label: '▶️ YouTube' },
-  { id: 'linkedin', label: '💼 LinkedIn' },
-  { id: 'facebook', label: '📘 Facebook' },
-  { id: 'twitter', label: '🐦 X / Twitter' },
-  { id: 'location', label: '📍 Google Maps / Location' },
-  { id: 'upi', label: '₹ UPI / Payment Link' },
-  { id: 'pdf', label: '📄 Brochure / PDF' },
-  { id: 'booking', label: '📅 Book Appointment' },
-  { id: 'shop', label: '🛍️ Online Store' },
-  { id: 'link', label: '🌐 Website / Other Link' },
+  { id: 'auto', label: '✨ Auto-Detect Brand Logo' },
+  { id: 'instagram', label: 'Instagram' },
+  { id: 'review', label: 'Google Review' },
+  { id: 'whatsapp', label: 'WhatsApp Link / Group' },
+  { id: 'menu', label: 'Digital Menu' },
+  { id: 'youtube', label: 'YouTube' },
+  { id: 'linkedin', label: 'LinkedIn' },
+  { id: 'facebook', label: 'Facebook' },
+  { id: 'twitter', label: 'X / Twitter' },
+  { id: 'maps', label: 'Google Maps' },
+  { id: 'upi', label: 'UPI / Payment' },
+  { id: 'telegram', label: 'Telegram' },
+  { id: 'spotify', label: 'Spotify' },
+  { id: 'pdf', label: 'Brochure / PDF' },
+  { id: 'booking', label: 'Book Appointment' },
+  { id: 'shop', label: 'Online Store' },
+  { id: 'website', label: 'Website' },
 ]
 
 const QUICK_PRESETS = [
@@ -35,9 +37,48 @@ const QUICK_PRESETS = [
   { label: 'Menu', icon: 'menu', url: 'https://' },
   { label: 'YouTube', icon: 'youtube', url: 'https://youtube.com/@' },
   { label: 'LinkedIn', icon: 'linkedin', url: 'https://linkedin.com/in/' },
-  { label: 'Location', icon: 'location', url: 'https://maps.google.com/?q=' },
-  { label: 'Website', icon: 'link', url: 'https://' },
+  { label: 'Location', icon: 'maps', url: 'https://maps.google.com/?q=' },
+  { label: 'UPI Pay', icon: 'upi', url: 'upi://pay?pa=' },
+  { label: 'Website', icon: 'website', url: 'https://' },
 ]
+
+const STARTER_TEMPLATES = {
+  cafe: {
+    job_title: 'Cafe & Kitchen',
+    bg_color: '#0c0a09',
+    bg_pattern: 'glow',
+    theme_color: '#eab308',
+    custom_links: [
+      { label: 'Menu', icon: 'menu', url: 'https://', highlight: true },
+      { label: 'Reviews', icon: 'review', url: 'https://g.page/r/', highlight: false },
+      { label: 'Instagram', icon: 'instagram', url: 'https://instagram.com/', highlight: false },
+      { label: 'Location', icon: 'maps', url: 'https://maps.google.com/', highlight: false },
+    ],
+  },
+  clinic: {
+    job_title: 'Consultant & Specialist',
+    bg_color: '#f4f4f5',
+    bg_pattern: 'dots',
+    theme_color: '#18181b',
+    custom_links: [
+      { label: 'Book Visit', icon: 'booking', url: 'https://', highlight: true },
+      { label: 'Reviews', icon: 'review', url: 'https://g.page/r/', highlight: false },
+      { label: 'Location', icon: 'maps', url: 'https://maps.google.com/', highlight: false },
+      { label: 'Website', icon: 'website', url: 'https://', highlight: false },
+    ],
+  },
+  founder: {
+    job_title: 'Founder & CEO',
+    bg_color: '#09090b',
+    bg_pattern: 'dots',
+    theme_color: '#3b82f6',
+    custom_links: [
+      { label: 'LinkedIn', icon: 'linkedin', url: 'https://linkedin.com/in/', highlight: false },
+      { label: 'Instagram', icon: 'instagram', url: 'https://instagram.com/', highlight: false },
+      { label: 'Website', icon: 'website', url: 'https://', highlight: false },
+    ],
+  },
+}
 
 function compressImage(file, maxWidth = 1200, quality = 0.82) {
   return new Promise((resolve) => {
@@ -71,6 +112,7 @@ function compressImage(file, maxWidth = 1200, quality = 0.82) {
 
 export default function CardForm() {
   const { id } = useParams()
+  const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const [activeTab, setActiveTab] = useState('basic')
   const [form, setForm] = useState({
@@ -103,15 +145,14 @@ export default function CardForm() {
       supabase.from('cards').select('*').eq('id', id).single().then(({ data }) => {
         if (data) {
           let links = Array.isArray(data.custom_links) ? [...data.custom_links] : []
-          // Migrate any legacy standalone social fields into unified custom_links when editing
           if (links.length === 0) {
             const legacyMap = [
               { val: data.instagram, label: 'Instagram', icon: 'instagram' },
               { val: data.linkedin, label: 'LinkedIn', icon: 'linkedin' },
               { val: data.youtube, label: 'YouTube', icon: 'youtube' },
               { val: data.facebook, label: 'Facebook', icon: 'facebook' },
-              { val: data.website, label: 'Website', icon: 'link' },
-              { val: data.maps_url, label: 'Location', icon: 'location' },
+              { val: data.website, label: 'Website', icon: 'website' },
+              { val: data.maps_url, label: 'Location', icon: 'maps' },
             ]
             legacyMap.forEach((m) => {
               if (m.val) links.push({ label: m.label, url: m.val, icon: m.icon, highlight: false })
@@ -130,8 +171,13 @@ export default function CardForm() {
           }))
         }
       })
+    } else {
+      const presetKey = searchParams.get('preset')
+      if (presetKey && STARTER_TEMPLATES[presetKey]) {
+        setForm((prev) => ({ ...prev, ...STARTER_TEMPLATES[presetKey] }))
+      }
     }
-  }, [id])
+  }, [id, searchParams])
 
   const applyThemePreset = (preset) => {
     setForm((prev) => ({
@@ -280,7 +326,7 @@ export default function CardForm() {
       .filter((item) => item.label.trim() && item.url.trim())
       .map((item) => ({
         ...item,
-        icon: detectBrandIconKey(item.icon, item.label, item.url),
+        icon: detectBrandKey(item.icon, item.label, item.url),
         url: normalizeUrl(item.url),
       }))
 
@@ -302,8 +348,8 @@ export default function CardForm() {
     if (dbError) setError(dbError.message)
     else {
       try {
-        localStorage.removeItem(`vcard_v5_${cleanSlug}`)
-        localStorage.removeItem(`vcard_v4_${cleanSlug}`)
+        localStorage.removeItem(`mrcards_profile_${cleanSlug}`)
+        localStorage.removeItem('mrcards_dashboard_cards_v1')
       } catch {}
       navigate('/dashboard')
     }
@@ -317,37 +363,39 @@ export default function CardForm() {
   const previewText = getContrastText(safeAccent)
   const previewBgStyle = getBackgroundStyle(safeBg, form.bg_pattern, safeAccent)
 
-  // Live preview icon list combining Call/WhatsApp/Email + Custom Icons
   const previewIcons = [
-    form.phone && { label: 'Call', key: 'phone' },
-    form.whatsapp && { label: 'WhatsApp', key: 'whatsapp' },
-    form.email && { label: 'Email', key: 'email' },
+    form.phone && { label: 'Call', brandKey: 'phone' },
+    form.whatsapp && { label: 'WhatsApp', brandKey: 'whatsapp' },
+    form.email && { label: 'Email', brandKey: 'email' },
     ...form.custom_links.map((lk) => ({
       label: lk.label || 'Link',
-      key: detectBrandIconKey(lk.icon, lk.label, lk.url),
+      brandKey: detectBrandKey(lk.icon, lk.label, lk.url),
       highlight: !!lk.highlight,
     })),
   ].filter(Boolean)
 
   return (
     <div className="min-h-screen bg-zinc-100">
-      <header className="bg-white border-b border-zinc-200 px-6 py-3.5 flex items-center justify-between sticky top-0 z-20">
-        <div>
-          <h1 className="text-lg font-bold text-zinc-900">
-            {id ? 'Edit Digital Profile' : 'New Digital Profile'}
-          </h1>
-          <p className="text-xs text-zinc-500">Smart brand icons, curated profile themes & instant dynamic QR</p>
+      <header className="bg-zinc-950 text-white px-6 py-3.5 flex items-center justify-between sticky top-0 z-20">
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-lg bg-white text-zinc-950 flex items-center justify-center font-black">M</div>
+          <div>
+            <h1 className="text-base font-bold leading-none">
+              {id ? 'Edit Mrcards Profile' : 'New Mrcards Profile'}
+            </h1>
+            <p className="text-[11px] text-zinc-400 mt-1">Real brand logos, designer themes & instant QR</p>
+          </div>
         </div>
         <div className="flex items-center gap-3">
-          <Link to="/dashboard" className="px-3.5 py-2 text-sm text-zinc-600 hover:text-zinc-900">
+          <Link to="/dashboard" className="px-3.5 py-2 text-xs font-medium text-zinc-300 hover:text-white">
             Cancel
           </Link>
           <button
             onClick={handleSave}
             disabled={saving || !!uploadingField}
-            className="rounded-xl bg-zinc-950 px-5 py-2 text-sm font-semibold text-white hover:bg-zinc-800 disabled:opacity-50"
+            className="rounded-xl bg-white px-5 py-2 text-xs font-bold text-zinc-950 hover:bg-zinc-200 disabled:opacity-50"
           >
-            {saving ? 'Saving...' : 'Save & Get QR'}
+            {saving ? 'Saving...' : 'Save & Publish'}
           </button>
         </div>
       </header>
@@ -359,7 +407,7 @@ export default function CardForm() {
           <div className="flex gap-1.5 bg-zinc-100 p-1 rounded-xl mb-6 overflow-x-auto">
             {[
               { id: 'basic', label: '1. Identity & Photos' },
-              { id: 'links', label: `2. Icons & Links (${form.custom_links.length})` },
+              { id: 'links', label: `2. Brand Logos (${form.custom_links.length})` },
               { id: 'theme', label: '3. Design & Theme' },
               { id: 'extras', label: '4. Offerings & Gallery' },
             ].map((t) => (
@@ -445,7 +493,6 @@ export default function CardForm() {
                   ))}
                 </div>
 
-                {/* Direct Contact Fields for vCard & Quick Call/WhatsApp */}
                 <div className="grid sm:grid-cols-3 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-zinc-700">Phone (Call + vCard)</label>
@@ -474,20 +521,20 @@ export default function CardForm() {
               </>
             )}
 
-            {/* TAB 2: Unified Custom Icon Links (Replaces all separate social URL inputs) */}
+            {/* TAB 2: Official Brand Logos & Custom Links */}
             {activeTab === 'links' && (
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h2 className="text-sm font-bold text-zinc-900">Social & Custom Icon Links</h2>
-                    <p className="text-xs text-zinc-500">Icons & brand colors match automatically based on the name or URL you enter</p>
+                    <h2 className="text-sm font-bold text-zinc-900">App & Social Brand Logos</h2>
+                    <p className="text-xs text-zinc-500">Official brand logos appear automatically based on the name or URL</p>
                   </div>
                   <button
                     type="button"
                     onClick={() => addCustomLink()}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-950 px-3.5 py-2 text-xs font-semibold text-white hover:bg-zinc-800"
                   >
-                    <Plus className="w-4 h-4" /> Add Icon
+                    <Plus className="w-4 h-4" /> Add Logo Link
                   </button>
                 </div>
 
@@ -499,9 +546,10 @@ export default function CardForm() {
                         type="button"
                         key={i}
                         onClick={() => addCustomLink(preset)}
-                        className="text-xs bg-white border border-zinc-200 hover:border-zinc-400 px-2.5 py-1 rounded-full text-zinc-700 font-medium"
+                        className="inline-flex items-center gap-1.5 text-xs bg-white border border-zinc-200 hover:border-zinc-400 px-2.5 py-1.5 rounded-full text-zinc-800 font-medium"
                       >
-                        + {preset.label}
+                        <BrandLogo brandKey={preset.icon} size={15} />
+                        <span>{preset.label}</span>
                       </button>
                     ))}
                   </div>
@@ -510,27 +558,21 @@ export default function CardForm() {
                 {form.custom_links.length === 0 ? (
                   <div className="text-center py-10 bg-zinc-50 rounded-xl border border-dashed border-zinc-300">
                     <Link2 className="w-6 h-6 text-zinc-400 mx-auto mb-1.5" />
-                    <p className="text-sm font-medium text-zinc-600">No social or custom icons added yet</p>
-                    <p className="text-xs text-zinc-400 mt-0.5">Tap any quick preset above or click "+ Add Icon"</p>
+                    <p className="text-sm font-medium text-zinc-600">No brand logos added yet</p>
+                    <p className="text-xs text-zinc-400 mt-0.5">Tap any quick button above or click "+ Add Logo Link"</p>
                   </div>
                 ) : (
                   <div className="space-y-3">
                     {form.custom_links.map((item, idx) => {
-                      const detectedKey = detectBrandIconKey(item.icon, item.label, item.url)
-                      const brand = BRAND_ICONS[detectedKey] || BRAND_ICONS.link
-                      const PreviewBrandIcon = brand.icon
+                      const detectedKey = detectBrandKey(item.icon, item.label, item.url)
                       return (
                         <div key={idx} className="p-3.5 rounded-xl border border-zinc-200 bg-zinc-50 space-y-2.5">
                           <div className="flex items-center justify-between">
                             <div className="flex items-center gap-2">
-                              <span className="w-6 h-6 rounded-lg bg-white border border-zinc-200 flex items-center justify-center">
-                                <PreviewBrandIcon
-                                  className="w-3.5 h-3.5"
-                                  fill={detectedKey === 'review' ? brand.color : 'none'}
-                                  style={{ color: brand.color }}
-                                />
+                              <span className="w-7 h-7 rounded-lg bg-white border border-zinc-200 flex items-center justify-center">
+                                <BrandLogo brandKey={detectedKey} size={18} />
                               </span>
-                              <span className="text-xs font-bold text-zinc-600">Icon #{idx + 1}</span>
+                              <span className="text-xs font-bold text-zinc-700">Logo #{idx + 1}</span>
                             </div>
                             <div className="flex items-center gap-1">
                               <button type="button" onClick={() => moveCustomLink(idx, -1)} disabled={idx === 0} className="p-1 text-zinc-500 disabled:opacity-30"><ArrowUp className="w-3.5 h-3.5" /></button>
@@ -543,7 +585,7 @@ export default function CardForm() {
                               required
                               value={item.label}
                               onChange={(e) => updateCustomLink(idx, 'label', e.target.value)}
-                              placeholder="Name (e.g., Instagram, Reviews, Menu)"
+                              placeholder="Label (e.g., Instagram, Reviews, Menu)"
                               className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm"
                             />
                             <select
@@ -570,7 +612,7 @@ export default function CardForm() {
                               onChange={(e) => updateCustomLink(idx, 'highlight', e.target.checked)}
                               className="rounded accent-zinc-950"
                             />
-                            Highlight icon tile with Brand Color
+                            Highlight tile in Brand Accent Color
                           </label>
                         </div>
                       )
@@ -580,7 +622,7 @@ export default function CardForm() {
               </div>
             )}
 
-            {/* TAB 3: Streamlined 5 Designer Themes + Custom Colors */}
+            {/* TAB 3: Design & Themes */}
             {activeTab === 'theme' && (
               <div className="space-y-6">
                 <div>
@@ -686,7 +728,7 @@ export default function CardForm() {
               </div>
             )}
 
-            {/* TAB 4: Address, Hours, Offerings & Gallery */}
+            {/* TAB 4: Offerings & Gallery */}
             {activeTab === 'extras' && (
               <div className="space-y-6">
                 <div className="grid sm:grid-cols-2 gap-4">
@@ -746,10 +788,10 @@ export default function CardForm() {
           </form>
         </div>
 
-        {/* Live Full-Screen Profile Preview with Real Brand Icons */}
+        {/* Live Full-Screen Profile Preview with Real Brand Logos */}
         <div className="lg:col-span-5 sticky top-20">
           <div className="flex items-center justify-center gap-1.5 text-xs font-semibold text-zinc-500 mb-2">
-            <Smartphone className="w-3.5 h-3.5" /> Live Full-Screen Profile Preview
+            <Smartphone className="w-3.5 h-3.5" /> Live Mrcards Profile Preview
           </div>
           <div className="mx-auto w-[320px] rounded-[2.4rem] border-[8px] border-zinc-950 bg-black shadow-2xl overflow-hidden">
             <div
@@ -777,7 +819,7 @@ export default function CardForm() {
                       style={{ backgroundColor: safeAccent, color: previewText, borderColor: safeBg }}
                       className="w-20 h-20 mx-auto rounded-full border-4 shadow flex items-center justify-center text-2xl font-bold"
                     >
-                      {(form.full_name || 'A').charAt(0)}
+                      {(form.full_name || 'M').charAt(0)}
                     </div>
                   )}
                   <h3 className="mt-2 font-bold text-base">{form.full_name || 'Client Name'}</h3>
@@ -785,43 +827,39 @@ export default function CardForm() {
                   {form.bio && <p className="text-[11px] opacity-65 mt-1.5 line-clamp-2">{form.bio}</p>}
                 </div>
 
-                {/* Live Auto-Matched Brand Icon Grid */}
+                {/* Live Real Brand Logos Grid */}
                 <div className="px-4 mt-4 grid grid-cols-4 gap-2">
                   {(previewIcons.length > 0
                     ? previewIcons
                     : [
-                        { label: 'Call', key: 'phone' },
-                        { label: 'WhatsApp', key: 'whatsapp' },
-                        { label: 'Instagram', key: 'instagram' },
-                        { label: 'Reviews', key: 'review' },
+                        { label: 'Call', brandKey: 'phone' },
+                        { label: 'WhatsApp', brandKey: 'whatsapp' },
+                        { label: 'Instagram', brandKey: 'instagram' },
+                        { label: 'Reviews', brandKey: 'review' },
                       ]
                   )
                     .slice(0, 8)
-                    .map((lk, i) => {
-                      const brand = BRAND_ICONS[lk.key] || BRAND_ICONS.link
-                      const Icon = brand.icon
-                      return (
-                        <div key={i} className="flex flex-col items-center">
-                          <div
-                            style={lk.highlight ? { backgroundColor: safeAccent } : {}}
-                            className={`w-11 h-11 rounded-xl border flex items-center justify-center ${
-                              lk.highlight
-                                ? 'border-transparent'
-                                : previewLight
-                                ? 'bg-black/5 border-black/10'
-                                : 'bg-white/10 border-white/10'
-                            }`}
-                          >
-                            <Icon
-                              className="w-4 h-4"
-                              fill={lk.key === 'review' && !lk.highlight ? brand.color : 'none'}
-                              style={lk.highlight ? { color: previewText } : { color: brand.color }}
-                            />
-                          </div>
-                          <span className="text-[9px] mt-1 truncate w-full text-center opacity-80">{lk.label}</span>
+                    .map((lk, i) => (
+                      <div key={i} className="flex flex-col items-center">
+                        <div
+                          style={lk.highlight ? { backgroundColor: safeAccent } : {}}
+                          className={`w-11 h-11 rounded-xl border flex items-center justify-center ${
+                            lk.highlight
+                              ? 'border-transparent'
+                              : previewLight
+                              ? 'bg-white/90 border-black/10'
+                              : 'bg-white/10 border-white/10'
+                          }`}
+                        >
+                          <BrandLogo
+                            brandKey={lk.brandKey}
+                            size={22}
+                            monochromeColor={lk.highlight ? previewText : null}
+                          />
                         </div>
-                      )
-                    })}
+                        <span className="text-[9px] mt-1 truncate w-full text-center opacity-80">{lk.label}</span>
+                      </div>
+                    ))}
                 </div>
               </div>
 
