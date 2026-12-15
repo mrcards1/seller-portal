@@ -2,9 +2,22 @@ import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import {
   Phone, Mail, Globe, MessageCircle, UserPlus, Instagram, Linkedin,
-  Youtube, Facebook, IndianRupee, MapPin, ExternalLink, Share2, Clock, Send, CheckCircle2
+  Youtube, Facebook, IndianRupee, MapPin, ExternalLink, Share2, Clock,
+  Send, CheckCircle2, Utensils, Star, Calendar, FileText, PlayCircle, ShoppingBag
 } from 'lucide-react'
 import { supabase } from '../supabaseClient'
+
+const ICON_MAP = {
+  link: Globe,
+  menu: Utensils,
+  whatsapp: MessageCircle,
+  review: Star,
+  booking: Calendar,
+  pdf: FileText,
+  video: PlayCircle,
+  shop: ShoppingBag,
+  location: MapPin,
+}
 
 export default function PublicCard() {
   const { slug } = useParams()
@@ -14,7 +27,6 @@ export default function PublicCard() {
   const [avatarFailed, setAvatarFailed] = useState(false)
   const [logoFailed, setLogoFailed] = useState(false)
 
-  // Enquiry Form State
   const [leadName, setLeadName] = useState('')
   const [leadPhone, setLeadPhone] = useState('')
   const [leadMsg, setLeadMsg] = useState('')
@@ -89,6 +101,7 @@ export default function PublicCard() {
 
   const isDark = card.template === 'dark'
   const isGlass = card.template === 'glass'
+  const customLinks = Array.isArray(card.custom_links) ? card.custom_links : []
   const services = Array.isArray(card.services) ? card.services : []
   const gallery = Array.isArray(card.gallery) ? card.gallery : []
 
@@ -198,22 +211,33 @@ export default function PublicCard() {
           </div>
         </div>
 
-        {/* Direct Links & Details */}
-        <div className="px-6 pb-8 space-y-3">
-          {card.custom_cta_label && card.custom_cta_url && (
-            <a
-              href={card.custom_cta_url}
-              target="_blank"
-              rel="noreferrer"
-              style={{ borderColor: card.theme_color }}
-              className={`flex items-center justify-between p-3.5 rounded-xl font-semibold text-sm border-2 ${
-                isDark ? 'bg-zinc-800 text-white' : 'bg-slate-900 text-white'
-              }`}
-            >
-              <span>{card.custom_cta_label}</span>
-              <ExternalLink className="w-4 h-4" />
-            </a>
-          )}
+        {/* Custom Action Links (Menu, WhatsApp, Reviews, Booking, Any URL) */}
+        <div className="px-6 pb-8 space-y-2.5">
+          {customLinks.map((item, idx) => {
+            const IconComp = ICON_MAP[item.icon] || Globe
+            return (
+              <a
+                key={idx}
+                href={item.url}
+                target="_blank"
+                rel="noreferrer"
+                style={item.highlight ? { backgroundColor: card.theme_color } : {}}
+                className={`flex items-center justify-between p-3.5 rounded-xl font-semibold text-sm transition ${
+                  item.highlight
+                    ? 'text-white shadow-md hover:opacity-95'
+                    : isDark
+                    ? 'bg-zinc-800 hover:bg-zinc-750 text-white border border-zinc-700'
+                    : 'bg-slate-50 hover:bg-slate-100 text-slate-900 border border-slate-200/80'
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <IconComp className="w-5 h-5 shrink-0" />
+                  <span className="truncate">{item.label}</span>
+                </div>
+                <ExternalLink className="w-4 h-4 shrink-0 opacity-70" />
+              </a>
+            )
+          })}
 
           {card.phone && (
             <a href={`tel:${card.phone}`} className={`flex items-center gap-3 p-3.5 rounded-xl text-sm font-medium ${isDark ? 'bg-zinc-800' : 'bg-slate-50 hover:bg-slate-100'}`}>
@@ -325,7 +349,7 @@ export default function PublicCard() {
             </div>
           )}
 
-          {/* Visitor Enquiry / Lead Capture Form */}
+          {/* Visitor Enquiry Form */}
           {card.enable_lead_form && (
             <div className={`mt-6 p-4 rounded-2xl border ${isDark ? 'bg-zinc-800/60 border-zinc-700' : 'bg-slate-50 border-slate-200'}`}>
               <h2 className="text-sm font-bold mb-1">Connect / Send Enquiry</h2>
