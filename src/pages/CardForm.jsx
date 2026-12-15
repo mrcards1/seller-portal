@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate, useParams, Link } from 'react-router-dom'
 import {
   Upload, Plus, Trash2, Smartphone, Image as ImageIcon,
-  Loader2, ArrowUp, ArrowDown, Link2, Sparkles
+  Loader2, ArrowUp, ArrowDown, Link2, Sparkles, UserPlus, Share2, Globe
 } from 'lucide-react'
 import { supabase } from '../supabaseClient'
 import {
@@ -23,11 +23,11 @@ const LINK_ICONS = [
 ]
 
 const QUICK_PRESETS = [
-  { label: 'View Digital Menu', icon: 'menu', url: 'https://' },
-  { label: 'Rate Us on Google ⭐', icon: 'review', url: 'https://g.page/r/' },
-  { label: 'Join WhatsApp Group', icon: 'whatsapp', url: 'https://chat.whatsapp.com/' },
-  { label: 'Download Brochure (PDF)', icon: 'pdf', url: 'https://' },
-  { label: 'Book Appointment', icon: 'booking', url: 'https://' },
+  { label: 'Menu', icon: 'menu', url: 'https://' },
+  { label: 'Reviews', icon: 'review', url: 'https://g.page/r/' },
+  { label: 'WhatsApp', icon: 'whatsapp', url: 'https://chat.whatsapp.com/' },
+  { label: 'Brochure', icon: 'pdf', url: 'https://' },
+  { label: 'Book Now', icon: 'booking', url: 'https://' },
 ]
 
 function compressImage(file, maxWidth = 1200, quality = 0.82) {
@@ -280,8 +280,8 @@ export default function CardForm() {
     if (dbError) setError(dbError.message)
     else {
       try {
+        localStorage.removeItem(`vcard_v4_${cleanSlug}`)
         localStorage.removeItem(`vcard_v3_${cleanSlug}`)
-        localStorage.removeItem(`vcard_cache_${cleanSlug}`)
       } catch {}
       navigate('/dashboard')
     }
@@ -300,9 +300,9 @@ export default function CardForm() {
       <header className="bg-white border-b border-zinc-200 px-6 py-3.5 flex items-center justify-between sticky top-0 z-20">
         <div>
           <h1 className="text-lg font-bold text-zinc-900">
-            {id ? 'Edit Digital Card' : 'New Digital Card'}
+            {id ? 'Edit Digital Profile' : 'New Digital Profile'}
           </h1>
-          <p className="text-xs text-zinc-500">8 one-click themes, custom patterns & instant dynamic QR</p>
+          <p className="text-xs text-zinc-500">Full-screen app profile with custom profile background & compact icon grid</p>
         </div>
         <div className="flex items-center gap-3">
           <Link to="/dashboard" className="px-3.5 py-2 text-sm text-zinc-600 hover:text-zinc-900">
@@ -325,8 +325,8 @@ export default function CardForm() {
           <div className="flex gap-1.5 bg-zinc-100 p-1 rounded-xl mb-6 overflow-x-auto">
             {[
               { id: 'basic', label: '1. Identity & Photos' },
-              { id: 'theme', label: '2. Themes & Colors' },
-              { id: 'links', label: `3. Custom Links (${form.custom_links.length})` },
+              { id: 'theme', label: '2. Profile Background' },
+              { id: 'links', label: `3. Action Icons (${form.custom_links.length})` },
               { id: 'contact', label: '4. Socials & Extras' },
             ].map((t) => (
               <button
@@ -424,12 +424,12 @@ export default function CardForm() {
               </>
             )}
 
-            {/* TAB 2: 8 One-Click Themes + Custom Colors & Patterns */}
+            {/* TAB 2: Profile Background Color, Pattern & Accent Color */}
             {activeTab === 'theme' && (
               <div className="space-y-6">
                 <div>
                   <label className="flex items-center gap-1.5 text-xs font-bold uppercase text-zinc-500 mb-2.5">
-                    <Sparkles className="w-3.5 h-3.5" /> One-Click Theme Presets
+                    <Sparkles className="w-3.5 h-3.5" /> One-Click Profile Themes
                   </label>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                     {THEME_PRESETS.map((preset) => {
@@ -465,7 +465,7 @@ export default function CardForm() {
                 <div className="grid sm:grid-cols-2 gap-4 pt-2 border-t border-zinc-100">
                   <div>
                     <label className="block text-xs font-bold uppercase text-zinc-500 mb-2">
-                      Page Background Color
+                      Profile Background Color
                     </label>
                     <div className="flex items-center gap-2">
                       <input
@@ -485,7 +485,7 @@ export default function CardForm() {
 
                   <div>
                     <label className="block text-xs font-bold uppercase text-zinc-500 mb-2">
-                      Brand Button & Accent Color
+                      Brand Button & Highlight Color
                     </label>
                     <div className="flex items-center gap-2">
                       <input
@@ -506,7 +506,7 @@ export default function CardForm() {
 
                 <div>
                   <label className="block text-xs font-bold uppercase text-zinc-500 mb-2">
-                    Background Pattern Overlay
+                    Profile Background Pattern
                   </label>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {BG_PATTERNS.map((pat) => (
@@ -536,15 +536,15 @@ export default function CardForm() {
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h2 className="text-sm font-bold text-zinc-900">Custom Action Links</h2>
-                    <p className="text-xs text-zinc-500">Add Menu, WhatsApp link, Google Review, PDF, Booking, or any URL</p>
+                    <h2 className="text-sm font-bold text-zinc-900">Custom Icon Links</h2>
+                    <p className="text-xs text-zinc-500">Appear as compact social-style icons on the profile (Menu, Reviews, PDF, etc.)</p>
                   </div>
                   <button
                     type="button"
                     onClick={() => addCustomLink()}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-950 px-3.5 py-2 text-xs font-semibold text-white hover:bg-zinc-800"
                   >
-                    <Plus className="w-4 h-4" /> Add Link
+                    <Plus className="w-4 h-4" /> Add Icon Link
                   </button>
                 </div>
 
@@ -567,14 +567,14 @@ export default function CardForm() {
                 {form.custom_links.length === 0 ? (
                   <div className="text-center py-10 bg-zinc-50 rounded-xl border border-dashed border-zinc-300">
                     <Link2 className="w-6 h-6 text-zinc-400 mx-auto mb-1.5" />
-                    <p className="text-sm font-medium text-zinc-600">No custom links added yet</p>
+                    <p className="text-sm font-medium text-zinc-600">No custom icons added yet</p>
                   </div>
                 ) : (
                   <div className="space-y-3">
                     {form.custom_links.map((item, idx) => (
                       <div key={idx} className="p-3.5 rounded-xl border border-zinc-200 bg-zinc-50 space-y-2.5">
                         <div className="flex items-center justify-between">
-                          <span className="text-xs font-bold text-zinc-500">Link #{idx + 1}</span>
+                          <span className="text-xs font-bold text-zinc-500">Icon #{idx + 1}</span>
                           <div className="flex items-center gap-1">
                             <button type="button" onClick={() => moveCustomLink(idx, -1)} disabled={idx === 0} className="p-1 text-zinc-500 disabled:opacity-30"><ArrowUp className="w-3.5 h-3.5" /></button>
                             <button type="button" onClick={() => moveCustomLink(idx, 1)} disabled={idx === form.custom_links.length - 1} className="p-1 text-zinc-500 disabled:opacity-30"><ArrowDown className="w-3.5 h-3.5" /></button>
@@ -586,7 +586,7 @@ export default function CardForm() {
                             required
                             value={item.label}
                             onChange={(e) => updateCustomLink(idx, 'label', e.target.value)}
-                            placeholder="Button Label (e.g., View Menu)"
+                            placeholder="Short Icon Label (e.g., Menu)"
                             className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm"
                           />
                           <select
@@ -613,7 +613,7 @@ export default function CardForm() {
                             onChange={(e) => updateCustomLink(idx, 'highlight', e.target.checked)}
                             className="rounded accent-zinc-950"
                           />
-                          Highlight button in Brand Color
+                          Fill icon tile with Brand Color
                         </label>
                       </div>
                     ))}
@@ -721,71 +721,78 @@ export default function CardForm() {
           </form>
         </div>
 
-        {/* Live Phone Preview */}
+        {/* Live Full-Screen App Phone Preview */}
         <div className="lg:col-span-5 sticky top-20">
           <div className="flex items-center justify-center gap-1.5 text-xs font-semibold text-zinc-500 mb-2">
-            <Smartphone className="w-3.5 h-3.5" /> Live Mobile Preview
+            <Smartphone className="w-3.5 h-3.5" /> Live Full-Screen Profile Preview
           </div>
-          <div
-            style={previewBgStyle}
-            className="mx-auto w-[330px] p-3 rounded-[2.4rem] border-[8px] border-zinc-950 shadow-2xl overflow-hidden transition-all"
-          >
+          <div className="mx-auto w-[320px] rounded-[2.4rem] border-[8px] border-zinc-950 bg-black shadow-2xl overflow-hidden">
             <div
-              className={`rounded-[1.6rem] max-h-[580px] overflow-y-auto border ${
-                previewLight ? 'bg-white/95 text-zinc-900 border-black/10' : 'bg-zinc-900/90 text-white border-white/10'
+              style={previewBgStyle}
+              className={`h-[580px] flex flex-col justify-between overflow-y-auto ${
+                previewLight ? 'text-zinc-900' : 'text-white'
               }`}
             >
-              <div style={{ backgroundColor: safeAccent }} className="h-28 relative overflow-hidden">
-                {form.banner_url && <img src={form.banner_url} alt="Cover" className="w-full h-full object-cover" />}
-                {form.logo_url && <img src={form.logo_url} alt="Logo" className="absolute top-2.5 left-2.5 h-7 w-auto object-contain bg-white/95 rounded-lg px-2 py-0.5 shadow" />}
-              </div>
-
-              <div className="px-4 pb-6 text-center -mt-10 relative z-10">
-                {form.avatar_url ? (
-                  <img
-                    src={form.avatar_url}
-                    alt="Avatar"
-                    className={`w-20 h-20 mx-auto rounded-full object-cover border-4 shadow ${
-                      previewLight ? 'border-white bg-white' : 'border-zinc-900 bg-zinc-900'
-                    }`}
-                  />
-                ) : (
-                  <div
-                    style={{ backgroundColor: safeAccent, color: previewText }}
-                    className={`w-20 h-20 mx-auto rounded-full border-4 shadow flex items-center justify-center text-2xl font-bold ${
-                      previewLight ? 'border-white' : 'border-zinc-900'
-                    }`}
-                  >
-                    {(form.full_name || 'A').charAt(0)}
-                  </div>
-                )}
-                <h3 className="mt-2 font-bold text-base">{form.full_name || 'Client Name'}</h3>
-                <p className="text-xs opacity-75">{form.job_title || 'Designation'} {form.company ? `• ${form.company}` : ''}</p>
-                {form.bio && <p className="text-[11px] opacity-65 mt-1.5 line-clamp-2">{form.bio}</p>}
-
-                <div
-                  style={{ backgroundColor: safeAccent, color: previewText }}
-                  className="mt-3 py-2 rounded-xl text-xs font-semibold"
-                >
-                  Save Contact
+              <div>
+                <div style={{ backgroundColor: safeAccent }} className="h-28 relative overflow-hidden">
+                  {form.banner_url && <img src={form.banner_url} alt="Cover" className="w-full h-full object-cover" />}
+                  {form.logo_url && <img src={form.logo_url} alt="Logo" className="absolute top-2.5 left-2.5 h-7 w-auto object-contain bg-white/95 rounded-lg px-2 py-0.5 shadow" />}
                 </div>
 
-                {form.custom_links.length > 0 && (
-                  <div className="mt-3 space-y-1.5 text-left">
-                    {form.custom_links.map((lk, i) => (
+                <div className="px-4 text-center -mt-10 relative z-10">
+                  {form.avatar_url ? (
+                    <img
+                      src={form.avatar_url}
+                      alt="Avatar"
+                      style={{ borderColor: safeBg }}
+                      className="w-20 h-20 mx-auto rounded-full object-cover border-4 shadow bg-zinc-900"
+                    />
+                  ) : (
+                    <div
+                      style={{ backgroundColor: safeAccent, color: previewText, borderColor: safeBg }}
+                      className="w-20 h-20 mx-auto rounded-full border-4 shadow flex items-center justify-center text-2xl font-bold"
+                    >
+                      {(form.full_name || 'A').charAt(0)}
+                    </div>
+                  )}
+                  <h3 className="mt-2 font-bold text-base">{form.full_name || 'Client Name'}</h3>
+                  <p className="text-xs opacity-75">{form.job_title || 'Designation'} {form.company ? `• ${form.company}` : ''}</p>
+                  {form.bio && <p className="text-[11px] opacity-65 mt-1.5 line-clamp-2">{form.bio}</p>}
+                </div>
+
+                {/* Compact Social-Style Icon Preview */}
+                <div className="px-4 mt-4 grid grid-cols-4 gap-2">
+                  {(form.custom_links.length > 0 ? form.custom_links : [{ label: 'Call' }, { label: 'WhatsApp' }, { label: 'Instagram' }, { label: 'Website' }]).slice(0, 8).map((lk, i) => (
+                    <div key={i} className="flex flex-col items-center">
                       <div
-                        key={i}
                         style={lk.highlight ? { backgroundColor: safeAccent, color: previewText } : {}}
-                        className={`px-3 py-2 rounded-xl text-xs font-semibold flex justify-between items-center ${
-                          lk.highlight ? '' : previewLight ? 'bg-zinc-100 text-zinc-900' : 'bg-white/10 text-white'
+                        className={`w-11 h-11 rounded-xl border flex items-center justify-center ${
+                          lk.highlight ? 'border-transparent' : previewLight ? 'bg-black/5 border-black/10' : 'bg-white/10 border-white/10'
                         }`}
                       >
-                        <span className="truncate">{lk.label || 'Custom Link'}</span>
-                        <span className="text-[10px] opacity-70">↗</span>
+                        <Globe className="w-4 h-4" />
                       </div>
-                    ))}
-                  </div>
-                )}
+                      <span className="text-[9px] mt-1 truncate w-full text-center opacity-80">{lk.label || 'Link'}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Sticky Bottom Bar Preview: Share Left, Save Contact Bottom-Right */}
+              <div
+                className={`px-4 py-2.5 border-t flex items-center justify-between ${
+                  previewLight ? 'bg-white/80 border-black/10' : 'bg-black/60 border-white/10'
+                }`}
+              >
+                <div className="p-2 rounded-xl border border-current/15">
+                  <Share2 className="w-3.5 h-3.5" />
+                </div>
+                <div
+                  style={{ backgroundColor: safeAccent, color: previewText }}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5"
+                >
+                  <UserPlus className="w-3.5 h-3.5" /> Save Contact
+                </div>
               </div>
             </div>
           </div>
