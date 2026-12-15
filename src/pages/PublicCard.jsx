@@ -6,7 +6,7 @@ import {
   Utensils, Star, Calendar, FileText, PlayCircle, ShoppingBag
 } from 'lucide-react'
 import { supabase } from '../supabaseClient'
-import { getBackgroundStyle, isLightHex } from '../utils/bgPatterns'
+import { getBackgroundStyle, isLightHex, normalizeHex, getContrastText } from '../utils/bgPatterns'
 
 const ICON_MAP = {
   link: Globe,
@@ -22,7 +22,7 @@ const ICON_MAP = {
 
 export default function PublicCard() {
   const { slug } = useParams()
-  const cacheKey = `vcard_cache_${slug}`
+  const cacheKey = `vcard_v3_${slug}`
 
   const [card, setCard] = useState(() => {
     try {
@@ -39,6 +39,9 @@ export default function PublicCard() {
 
   useEffect(() => {
     let active = true
+    // Clear any legacy v1/v2 cache keys
+    try { localStorage.removeItem(`vcard_cache_${slug}`) } catch {}
+
     supabase
       .from('cards')
       .select('*')
@@ -97,38 +100,39 @@ export default function PublicCard() {
     return <div className="min-h-screen flex items-center justify-center bg-zinc-950 text-zinc-400 text-sm">Loading...</div>
   }
 
-  const pageBg = card.bg_color || (card.template === 'classic' ? '#f4f4f5' : '#09090b')
+  const pageBg = normalizeHex(card.bg_color, '#09090b')
+  const brandColor = normalizeHex(card.theme_color, '#2563eb')
+  const brandTextColor = getContrastText(brandColor)
   const lightBg = isLightHex(pageBg)
-  const bgStyle = getBackgroundStyle(pageBg, card.bg_pattern || 'none', card.theme_color)
+  const bgStyle = getBackgroundStyle(pageBg, card.bg_pattern || 'none', brandColor)
 
   const customLinks = Array.isArray(card.custom_links) ? card.custom_links : []
   const services = Array.isArray(card.services) ? card.services : []
   const gallery = Array.isArray(card.gallery) ? card.gallery : []
 
   const quickIcons = [
-    card.phone && { label: 'Call', href: `tel:${card.phone}`, icon: Phone, color: 'text-sky-500' },
-    card.whatsapp && { label: 'WhatsApp', href: `https://wa.me/${card.whatsapp}`, icon: MessageCircle, color: 'text-emerald-500' },
-    card.email && { label: 'Email', href: `mailto:${card.email}`, icon: Mail, color: 'text-amber-500' },
-    card.website && { label: 'Website', href: card.website, icon: Globe, color: 'text-indigo-500' },
-    card.instagram && { label: 'Instagram', href: card.instagram, icon: Instagram, color: 'text-pink-500' },
-    card.linkedin && { label: 'LinkedIn', href: card.linkedin, icon: Linkedin, color: 'text-blue-600' },
-    card.youtube && { label: 'YouTube', href: card.youtube, icon: Youtube, color: 'text-red-500' },
-    card.facebook && { label: 'Facebook', href: card.facebook, icon: Facebook, color: 'text-blue-500' },
+    card.phone && { label: 'Call', href: `tel:${card.phone}`, icon: Phone, color: '#0ea5e9' },
+    card.whatsapp && { label: 'WhatsApp', href: `https://wa.me/${card.whatsapp}`, icon: MessageCircle, color: '#10b981' },
+    card.email && { label: 'Email', href: `mailto:${card.email}`, icon: Mail, color: '#f59e0b' },
+    card.website && { label: 'Website', href: card.website, icon: Globe, color: '#6366f1' },
+    card.instagram && { label: 'Instagram', href: card.instagram, icon: Instagram, color: '#ec4899' },
+    card.linkedin && { label: 'LinkedIn', href: card.linkedin, icon: Linkedin, color: '#2563eb' },
+    card.youtube && { label: 'YouTube', href: card.youtube, icon: Youtube, color: '#ef4444' },
+    card.facebook && { label: 'Facebook', href: card.facebook, icon: Facebook, color: '#3b82f6' },
     (card.maps_url || card.address) && {
       label: 'Location',
       href: card.maps_url || `https://maps.google.com/?q=${encodeURIComponent(card.address)}`,
       icon: MapPin,
-      color: 'text-rose-500',
+      color: '#f43f5e',
     },
     card.upi_id && {
       label: 'UPI Pay',
       href: `upi://pay?pa=${card.upi_id}&pn=${encodeURIComponent(card.full_name)}`,
       icon: IndianRupee,
-      color: 'text-teal-500',
+      color: '#14b8a6',
     },
   ].filter(Boolean)
 
-  // Surface styling adapts automatically to chosen background color
   const cardSurface = lightBg
     ? 'bg-white/95 text-zinc-900 border-black/10'
     : 'bg-zinc-900/90 text-white border-white/10'
@@ -138,11 +142,11 @@ export default function PublicCard() {
     : 'bg-white/5 hover:bg-white/10 border-white/10 text-white'
 
   return (
-    <div style={bgStyle} className="min-h-screen flex justify-center sm:py-8 sm:px-4 transition-colors">
+    <div style={bgStyle} className="min-h-screen flex justify-center sm:py-8 sm:px-4">
       <div className={`w-full max-w-[430px] sm:rounded-[2rem] shadow-2xl overflow-hidden border backdrop-blur-md flex flex-col justify-between ${cardSurface}`}>
         <div>
           {/* Cover Banner */}
-          <div style={{ backgroundColor: card.theme_color }} className="h-44 relative overflow-hidden">
+          <div style={{ backgroundColor: brandColor }} className="h-44 relative overflow-hidden">
             {card.banner_url && !bannerFailed && (
               <img
                 src={card.banner_url}
@@ -185,8 +189,8 @@ export default function PublicCard() {
               />
             ) : (
               <div
-                style={{ backgroundColor: card.theme_color }}
-                className={`w-28 h-28 mx-auto rounded-full border-4 shadow-xl flex items-center justify-center text-4xl font-bold text-white ${
+                style={{ backgroundColor: brandColor, color: brandTextColor }}
+                className={`w-28 h-28 mx-auto rounded-full border-4 shadow-xl flex items-center justify-center text-4xl font-bold ${
                   lightBg ? 'border-white' : 'border-zinc-900'
                 }`}
               >
@@ -214,8 +218,8 @@ export default function PublicCard() {
             <div className="mt-5">
               <button
                 onClick={downloadVCard}
-                style={{ backgroundColor: card.theme_color }}
-                className="w-full inline-flex items-center justify-center gap-2 text-white px-5 py-3.5 rounded-2xl text-sm font-semibold shadow-lg hover:opacity-95 active:scale-[0.99] transition"
+                style={{ backgroundColor: brandColor, color: brandTextColor }}
+                className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl text-sm font-semibold shadow-lg hover:opacity-95 active:scale-[0.99] transition"
               >
                 <UserPlus className="w-4 h-4" /> Save Contact
               </button>
@@ -236,7 +240,7 @@ export default function PublicCard() {
                       rel="noreferrer"
                       className={`flex flex-col items-center justify-center p-3 rounded-2xl border transition hover:scale-[1.03] ${tileSurface}`}
                     >
-                      <Icon className={`w-5 h-5 ${item.color}`} />
+                      <Icon className="w-5 h-5" style={{ color: item.color }} />
                       <span className="text-[11px] font-medium mt-1.5 truncate w-full text-center opacity-85">
                         {item.label}
                       </span>
@@ -258,9 +262,9 @@ export default function PublicCard() {
                     href={item.url}
                     target="_blank"
                     rel="noreferrer"
-                    style={item.highlight ? { backgroundColor: card.theme_color } : {}}
+                    style={item.highlight ? { backgroundColor: brandColor, color: brandTextColor } : {}}
                     className={`flex items-center justify-between p-4 rounded-2xl font-semibold text-sm border transition hover:scale-[1.01] ${
-                      item.highlight ? 'text-white border-transparent shadow-md' : tileSurface
+                      item.highlight ? 'border-transparent shadow-md' : tileSurface
                     }`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
@@ -285,8 +289,8 @@ export default function PublicCard() {
                       <h3 className="font-semibold text-sm">{srv.title}</h3>
                       {srv.price && (
                         <span
-                          style={{ backgroundColor: card.theme_color }}
-                          className="text-white text-xs font-bold px-2.5 py-0.5 rounded-full shrink-0"
+                          style={{ backgroundColor: brandColor, color: brandTextColor }}
+                          className="text-xs font-bold px-2.5 py-0.5 rounded-full shrink-0"
                         >
                           {srv.price}
                         </span>
