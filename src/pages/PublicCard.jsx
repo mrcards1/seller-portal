@@ -1,39 +1,28 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
-import {
-  Phone, Mail, Globe, MessageCircle, UserPlus, Instagram, Linkedin,
-  Youtube, Facebook, IndianRupee, MapPin, Share2, Clock, Twitter,
-  Utensils, Star, Calendar, FileText, PlayCircle, ShoppingBag
-} from 'lucide-react'
+import { UserPlus, Share2, MapPin, Clock } from 'lucide-react'
 import { supabase } from '../supabaseClient'
 import {
-  getBackgroundStyle, isLightHex, normalizeHex,
-  getContrastText, detectBrandIconKey
+  getBackgroundStyle, isLightHex, normalizeHex, getContrastText
 } from '../utils/bgPatterns'
+import BrandLogo, { detectBrandKey } from '../components/BrandLogo'
 
-export const BRAND_ICONS = {
-  instagram: { icon: Instagram, color: '#ec4899' },
-  whatsapp: { icon: MessageCircle, color: '#10b981' },
-  review: { icon: Star, color: '#facc15' },
-  youtube: { icon: Youtube, color: '#ef4444' },
-  linkedin: { icon: Linkedin, color: '#2563eb' },
-  facebook: { icon: Facebook, color: '#3b82f6' },
-  twitter: { icon: Twitter, color: '#38bdf8' },
-  menu: { icon: Utensils, color: '#f97316' },
-  location: { icon: MapPin, color: '#f43f5e' },
-  upi: { icon: IndianRupee, color: '#14b8a6' },
-  pdf: { icon: FileText, color: '#f87171' },
-  booking: { icon: Calendar, color: '#a855f7' },
-  shop: { icon: ShoppingBag, color: '#2dd4bf' },
-  video: { icon: PlayCircle, color: '#fb7185' },
-  phone: { icon: Phone, color: '#0ea5e9' },
-  email: { icon: Mail, color: '#f59e0b' },
-  link: { icon: Globe, color: '#6366f1' },
+function safeArray(val) {
+  if (Array.isArray(val)) return val
+  if (typeof val === 'string') {
+    try {
+      const parsed = JSON.parse(val)
+      return Array.isArray(parsed) ? parsed : []
+    } catch {
+      return []
+    }
+  }
+  return []
 }
 
 export default function PublicCard() {
   const { slug } = useParams()
-  const cacheKey = `vcard_v5_${slug}`
+  const cacheKey = `mrcards_profile_${slug}`
 
   const [card, setCard] = useState(() => {
     try {
@@ -70,6 +59,16 @@ export default function PublicCard() {
     return () => { active = false }
   }, [slug])
 
+  // Dynamically set browser tab title & mobile theme status bar color
+  useEffect(() => {
+    if (!card) return
+    document.title = `${card.full_name}${card.company ? ` • ${card.company}` : ''} | Mrcards`
+    const metaTheme = document.querySelector('meta[name="theme-color"]')
+    if (metaTheme) {
+      metaTheme.setAttribute('content', normalizeHex(card.bg_color, '#09090b'))
+    }
+  }, [card])
+
   const downloadVCard = () => {
     const vcard = [
       'BEGIN:VCARD',
@@ -102,10 +101,15 @@ export default function PublicCard() {
   }
 
   if (notFound) {
-    return <div className="min-h-screen flex items-center justify-center bg-black text-zinc-400 text-sm">Profile not found.</div>
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center bg-black text-zinc-400 text-sm gap-2">
+        <p>Profile not found.</p>
+        <span className="text-[11px] text-zinc-600">Mrcards</span>
+      </div>
+    )
   }
   if (!card) {
-    return <div className="min-h-screen flex items-center justify-center bg-black text-zinc-400 text-sm">Loading...</div>
+    return <div className="min-h-screen flex items-center justify-center bg-black text-zinc-500 text-xs">Loading...</div>
   }
 
   const profileBg = normalizeHex(card.bg_color, '#09090b')
@@ -114,38 +118,38 @@ export default function PublicCard() {
   const lightProfile = isLightHex(profileBg)
   const profileBgStyle = getBackgroundStyle(profileBg, card.bg_pattern || 'none', brandColor)
 
-  const customLinks = Array.isArray(card.custom_links) ? card.custom_links : []
-  const services = Array.isArray(card.services) ? card.services : []
-  const gallery = Array.isArray(card.gallery) ? card.gallery : []
+  const customLinks = safeArray(card.custom_links)
+  const services = safeArray(card.services)
+  const gallery = safeArray(card.gallery)
 
-  // Core direct contact icons + custom icon list (also preserves any legacy social links on older cards)
+  const cleanWa = (card.whatsapp || '').replace(/[^0-9]/g, '')
+
   const allActionIcons = [
-    card.phone && { label: 'Call', href: `tel:${card.phone}`, key: 'phone' },
-    card.whatsapp && { label: 'WhatsApp', href: `https://wa.me/${card.whatsapp}`, key: 'whatsapp' },
-    card.email && { label: 'Email', href: `mailto:${card.email}`, key: 'email' },
+    card.phone && { label: 'Call', href: `tel:${card.phone}`, brandKey: 'phone' },
+    cleanWa && { label: 'WhatsApp', href: `https://wa.me/${cleanWa}`, brandKey: 'whatsapp' },
+    card.email && { label: 'Email', href: `mailto:${card.email}`, brandKey: 'email' },
     ...customLinks.map((item) => ({
       label: item.label,
       href: item.url,
-      key: detectBrandIconKey(item.icon, item.label, item.url),
+      brandKey: detectBrandKey(item.icon, item.label, item.url),
       highlight: !!item.highlight,
     })),
-    // Backwards compatibility for any previously saved standalone social fields
     ...(customLinks.length === 0
       ? [
-          card.instagram && { label: 'Instagram', href: card.instagram, key: 'instagram' },
-          card.linkedin && { label: 'LinkedIn', href: card.linkedin, key: 'linkedin' },
-          card.youtube && { label: 'YouTube', href: card.youtube, key: 'youtube' },
-          card.facebook && { label: 'Facebook', href: card.facebook, key: 'facebook' },
-          card.website && { label: 'Website', href: card.website, key: 'link' },
-          card.maps_url && { label: 'Location', href: card.maps_url, key: 'location' },
-          card.upi_id && { label: 'UPI Pay', href: `upi://pay?pa=${card.upi_id}`, key: 'upi' },
+          card.instagram && { label: 'Instagram', href: card.instagram, brandKey: 'instagram' },
+          card.linkedin && { label: 'LinkedIn', href: card.linkedin, brandKey: 'linkedin' },
+          card.youtube && { label: 'YouTube', href: card.youtube, brandKey: 'youtube' },
+          card.facebook && { label: 'Facebook', href: card.facebook, brandKey: 'facebook' },
+          card.website && { label: 'Website', href: card.website, brandKey: 'website' },
+          card.maps_url && { label: 'Location', href: card.maps_url, brandKey: 'maps' },
+          card.upi_id && { label: 'UPI Pay', href: `upi://pay?pa=${card.upi_id}`, brandKey: 'upi' },
         ]
       : []),
   ].filter(Boolean)
 
   const iconBoxSurface = lightProfile
-    ? 'bg-black/[0.05] hover:bg-black/[0.1] border-black/10 text-zinc-900'
-    : 'bg-white/[0.07] hover:bg-white/[0.13] border-white/10 text-white'
+    ? 'bg-white/90 hover:bg-white border-black/10 text-zinc-900 shadow-xs'
+    : 'bg-white/[0.08] hover:bg-white/[0.14] border-white/10 text-white'
 
   const subtleCardSurface = lightProfile
     ? 'bg-black/[0.04] border-black/10 text-zinc-800'
@@ -198,7 +202,7 @@ export default function PublicCard() {
                 style={{ backgroundColor: brandColor, color: brandTextColor, borderColor: profileBg }}
                 className="w-28 h-28 mx-auto rounded-full border-4 shadow-xl flex items-center justify-center text-4xl font-bold"
               >
-                {card.full_name.charAt(0)}
+                {(card.full_name || 'M').charAt(0)}
               </div>
             )}
 
@@ -219,39 +223,35 @@ export default function PublicCard() {
             )}
           </div>
 
-          {/* Unified Compact Social & Custom Icon Grid */}
+          {/* Unified Authentic Brand Logo Grid */}
           {allActionIcons.length > 0 && (
             <div className="px-6 mt-7">
               <div className="grid grid-cols-4 gap-y-4 gap-x-3">
-                {allActionIcons.map((item, idx) => {
-                  const brand = BRAND_ICONS[item.key] || BRAND_ICONS.link
-                  const Icon = brand.icon
-                  return (
-                    <a
-                      key={idx}
-                      href={item.href}
-                      target={item.href.startsWith('http') ? '_blank' : undefined}
-                      rel="noreferrer"
-                      className="flex flex-col items-center group"
+                {allActionIcons.map((item, idx) => (
+                  <a
+                    key={idx}
+                    href={item.href}
+                    target={item.href.startsWith('http') ? '_blank' : undefined}
+                    rel="noreferrer"
+                    className="flex flex-col items-center group"
+                  >
+                    <div
+                      style={item.highlight ? { backgroundColor: brandColor } : {}}
+                      className={`w-14 h-14 rounded-2xl border flex items-center justify-center transition-transform group-hover:scale-105 group-active:scale-95 ${
+                        item.highlight ? 'border-transparent shadow-md' : iconBoxSurface
+                      }`}
                     >
-                      <div
-                        style={item.highlight ? { backgroundColor: brandColor } : {}}
-                        className={`w-14 h-14 rounded-2xl border flex items-center justify-center transition-transform group-hover:scale-105 group-active:scale-95 shadow-xs ${
-                          item.highlight ? 'border-transparent' : iconBoxSurface
-                        }`}
-                      >
-                        <Icon
-                          className="w-6 h-6"
-                          fill={item.key === 'review' && !item.highlight ? brand.color : 'none'}
-                          style={item.highlight ? { color: brandTextColor } : { color: brand.color }}
-                        />
-                      </div>
-                      <span className="text-[11px] font-medium mt-1.5 text-center leading-tight line-clamp-1 w-full opacity-90">
-                        {item.label}
-                      </span>
-                    </a>
-                  )
-                })}
+                      <BrandLogo
+                        brandKey={item.brandKey}
+                        size={28}
+                        monochromeColor={item.highlight ? brandTextColor : null}
+                      />
+                    </div>
+                    <span className="text-[11px] font-medium mt-1.5 text-center leading-tight line-clamp-1 w-full opacity-90">
+                      {item.label}
+                    </span>
+                  </a>
+                ))}
               </div>
             </div>
           )}
@@ -311,6 +311,13 @@ export default function PublicCard() {
               )}
             </div>
           )}
+
+          {/* Subtle Mrcards Footer */}
+          <div className="mt-8 text-center">
+            <span className="text-[10px] font-semibold uppercase tracking-widest opacity-35">
+              Mrcards
+            </span>
+          </div>
         </div>
 
         {/* Sticky Bottom Bar: Share Left, Save Contact Bottom-Right */}
