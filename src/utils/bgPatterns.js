@@ -8,7 +8,7 @@ export const BG_PATTERNS = [
 export const THEME_PRESETS = [
   {
     id: 'obsidian-carbon',
-    name: 'Obsidian Carbon',
+    name: 'Obsidian Pro',
     bg_color: '#09090b',
     bg_pattern: 'dots',
     theme_color: '#3b82f6',
@@ -42,30 +42,6 @@ export const THEME_PRESETS = [
     theme_color: '#18181b',
   },
 ]
-
-// Automatically detects the right brand icon & color from either the selected icon key, label, or URL
-export function detectBrandIconKey(iconKey = '', label = '', url = '') {
-  const explicit = (iconKey || '').toLowerCase()
-  if (explicit && explicit !== 'auto' && explicit !== 'link') return explicit
-
-  const text = `${label} ${url}`.toLowerCase()
-  if (text.includes('insta')) return 'instagram'
-  if (text.includes('whatsapp') || text.includes('wa.me')) return 'whatsapp'
-  if (text.includes('review') || text.includes('g.page') || text.includes('google')) return 'review'
-  if (text.includes('youtube') || text.includes('youtu.be')) return 'youtube'
-  if (text.includes('linkedin')) return 'linkedin'
-  if (text.includes('facebook') || text.includes('fb.com')) return 'facebook'
-  if (text.includes('twitter') || text.includes('x.com')) return 'twitter'
-  if (text.includes('menu') || text.includes('zomato') || text.includes('swiggy') || text.includes('food')) return 'menu'
-  if (text.includes('map') || text.includes('location') || text.includes('direction')) return 'location'
-  if (text.includes('upi') || text.includes('pay') || text.includes('razorpay')) return 'upi'
-  if (text.includes('pdf') || text.includes('brochure') || text.includes('catalogue')) return 'pdf'
-  if (text.includes('book') || text.includes('calendar') || text.includes('appointment')) return 'booking'
-  if (text.includes('shop') || text.includes('store') || text.includes('order')) return 'shop'
-  if (text.includes('call') || text.includes('tel:')) return 'phone'
-  if (text.includes('mail')) return 'email'
-  return 'link'
-}
 
 export function normalizeHex(hex, fallback = '#09090b') {
   if (!hex || typeof hex !== 'string') return fallback
