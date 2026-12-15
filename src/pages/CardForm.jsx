@@ -2,32 +2,41 @@ import { useEffect, useState } from 'react'
 import { useNavigate, useParams, Link } from 'react-router-dom'
 import {
   Upload, Plus, Trash2, Smartphone, Image as ImageIcon,
-  Loader2, ArrowUp, ArrowDown, Link2, Sparkles, UserPlus, Share2, Globe
+  Loader2, ArrowUp, ArrowDown, Link2, Sparkles, UserPlus, Share2
 } from 'lucide-react'
 import { supabase } from '../supabaseClient'
 import {
   BG_PATTERNS, THEME_PRESETS, getBackgroundStyle,
-  isLightHex, normalizeHex, getContrastText
+  isLightHex, normalizeHex, getContrastText, detectBrandIconKey
 } from '../utils/bgPatterns'
+import { BRAND_ICONS } from './PublicCard'
 
-const LINK_ICONS = [
-  { id: 'link', label: '🌐 Website / Any Link' },
-  { id: 'menu', label: '🍽️ Menu / Catalogue' },
-  { id: 'whatsapp', label: '💬 WhatsApp / Chat' },
+const ICON_CHOICES = [
+  { id: 'auto', label: '✨ Auto-Detect from Name/URL' },
+  { id: 'instagram', label: '📸 Instagram' },
   { id: 'review', label: '⭐ Google Review' },
-  { id: 'booking', label: '📅 Book Appointment' },
+  { id: 'whatsapp', label: '💬 WhatsApp Link / Group' },
+  { id: 'menu', label: '🍽️ Menu / Catalogue' },
+  { id: 'youtube', label: '▶️ YouTube' },
+  { id: 'linkedin', label: '💼 LinkedIn' },
+  { id: 'facebook', label: '📘 Facebook' },
+  { id: 'twitter', label: '🐦 X / Twitter' },
+  { id: 'location', label: '📍 Google Maps / Location' },
+  { id: 'upi', label: '₹ UPI / Payment Link' },
   { id: 'pdf', label: '📄 Brochure / PDF' },
-  { id: 'video', label: '▶️ Video / Reel' },
-  { id: 'shop', label: '🛍️ Order / Store' },
-  { id: 'location', label: '📍 Location / Map' },
+  { id: 'booking', label: '📅 Book Appointment' },
+  { id: 'shop', label: '🛍️ Online Store' },
+  { id: 'link', label: '🌐 Website / Other Link' },
 ]
 
 const QUICK_PRESETS = [
-  { label: 'Menu', icon: 'menu', url: 'https://' },
+  { label: 'Instagram', icon: 'instagram', url: 'https://instagram.com/' },
   { label: 'Reviews', icon: 'review', url: 'https://g.page/r/' },
-  { label: 'WhatsApp', icon: 'whatsapp', url: 'https://chat.whatsapp.com/' },
-  { label: 'Brochure', icon: 'pdf', url: 'https://' },
-  { label: 'Book Now', icon: 'booking', url: 'https://' },
+  { label: 'Menu', icon: 'menu', url: 'https://' },
+  { label: 'YouTube', icon: 'youtube', url: 'https://youtube.com/@' },
+  { label: 'LinkedIn', icon: 'linkedin', url: 'https://linkedin.com/in/' },
+  { label: 'Location', icon: 'location', url: 'https://maps.google.com/?q=' },
+  { label: 'Website', icon: 'link', url: 'https://' },
 ]
 
 function compressImage(file, maxWidth = 1200, quality = 0.82) {
@@ -66,7 +75,7 @@ export default function CardForm() {
   const [activeTab, setActiveTab] = useState('basic')
   const [form, setForm] = useState({
     slug: '',
-    theme_color: '#2563eb',
+    theme_color: '#3b82f6',
     bg_color: '#09090b',
     bg_pattern: 'dots',
     avatar_url: '',
@@ -79,14 +88,7 @@ export default function CardForm() {
     phone: '',
     whatsapp: '',
     email: '',
-    website: '',
-    upi_id: '',
-    instagram: '',
-    linkedin: '',
-    youtube: '',
-    facebook: '',
     address: '',
-    maps_url: '',
     business_hours: '',
     custom_links: [],
     services: [],
@@ -100,13 +102,29 @@ export default function CardForm() {
     if (id) {
       supabase.from('cards').select('*').eq('id', id).single().then(({ data }) => {
         if (data) {
+          let links = Array.isArray(data.custom_links) ? [...data.custom_links] : []
+          // Migrate any legacy standalone social fields into unified custom_links when editing
+          if (links.length === 0) {
+            const legacyMap = [
+              { val: data.instagram, label: 'Instagram', icon: 'instagram' },
+              { val: data.linkedin, label: 'LinkedIn', icon: 'linkedin' },
+              { val: data.youtube, label: 'YouTube', icon: 'youtube' },
+              { val: data.facebook, label: 'Facebook', icon: 'facebook' },
+              { val: data.website, label: 'Website', icon: 'link' },
+              { val: data.maps_url, label: 'Location', icon: 'location' },
+            ]
+            legacyMap.forEach((m) => {
+              if (m.val) links.push({ label: m.label, url: m.val, icon: m.icon, highlight: false })
+            })
+          }
+
           setForm((prev) => ({
             ...prev,
             ...data,
-            theme_color: normalizeHex(data.theme_color, '#2563eb'),
+            theme_color: normalizeHex(data.theme_color, '#3b82f6'),
             bg_color: normalizeHex(data.bg_color, '#09090b'),
-            bg_pattern: data.bg_pattern || 'none',
-            custom_links: Array.isArray(data.custom_links) ? data.custom_links : [],
+            bg_pattern: data.bg_pattern || 'dots',
+            custom_links: links,
             services: Array.isArray(data.services) ? data.services : [],
             gallery: Array.isArray(data.gallery) ? data.gallery : [],
           }))
@@ -185,7 +203,7 @@ export default function CardForm() {
         ...prev.custom_links,
         preset
           ? { label: preset.label, url: preset.url, icon: preset.icon, highlight: false }
-          : { label: '', url: '', icon: 'link', highlight: false },
+          : { label: '', url: '', icon: 'auto', highlight: false },
       ],
     }))
   }
@@ -260,13 +278,17 @@ export default function CardForm() {
 
     const cleanedLinks = form.custom_links
       .filter((item) => item.label.trim() && item.url.trim())
-      .map((item) => ({ ...item, url: normalizeUrl(item.url) }))
+      .map((item) => ({
+        ...item,
+        icon: detectBrandIconKey(item.icon, item.label, item.url),
+        url: normalizeUrl(item.url),
+      }))
 
     const payload = {
       ...form,
       slug: cleanSlug,
       bg_color: normalizeHex(form.bg_color, '#09090b'),
-      theme_color: normalizeHex(form.theme_color, '#2563eb'),
+      theme_color: normalizeHex(form.theme_color, '#3b82f6'),
       custom_links: cleanedLinks,
       enable_lead_form: false,
       seller_id: user.id,
@@ -280,8 +302,8 @@ export default function CardForm() {
     if (dbError) setError(dbError.message)
     else {
       try {
+        localStorage.removeItem(`vcard_v5_${cleanSlug}`)
         localStorage.removeItem(`vcard_v4_${cleanSlug}`)
-        localStorage.removeItem(`vcard_v3_${cleanSlug}`)
       } catch {}
       navigate('/dashboard')
     }
@@ -290,10 +312,22 @@ export default function CardForm() {
   const updateField = (key, value) => setForm({ ...form, [key]: value })
 
   const safeBg = normalizeHex(form.bg_color, '#09090b')
-  const safeAccent = normalizeHex(form.theme_color, '#2563eb')
+  const safeAccent = normalizeHex(form.theme_color, '#3b82f6')
   const previewLight = isLightHex(safeBg)
   const previewText = getContrastText(safeAccent)
   const previewBgStyle = getBackgroundStyle(safeBg, form.bg_pattern, safeAccent)
+
+  // Live preview icon list combining Call/WhatsApp/Email + Custom Icons
+  const previewIcons = [
+    form.phone && { label: 'Call', key: 'phone' },
+    form.whatsapp && { label: 'WhatsApp', key: 'whatsapp' },
+    form.email && { label: 'Email', key: 'email' },
+    ...form.custom_links.map((lk) => ({
+      label: lk.label || 'Link',
+      key: detectBrandIconKey(lk.icon, lk.label, lk.url),
+      highlight: !!lk.highlight,
+    })),
+  ].filter(Boolean)
 
   return (
     <div className="min-h-screen bg-zinc-100">
@@ -302,7 +336,7 @@ export default function CardForm() {
           <h1 className="text-lg font-bold text-zinc-900">
             {id ? 'Edit Digital Profile' : 'New Digital Profile'}
           </h1>
-          <p className="text-xs text-zinc-500">Full-screen app profile with custom profile background & compact icon grid</p>
+          <p className="text-xs text-zinc-500">Smart brand icons, curated profile themes & instant dynamic QR</p>
         </div>
         <div className="flex items-center gap-3">
           <Link to="/dashboard" className="px-3.5 py-2 text-sm text-zinc-600 hover:text-zinc-900">
@@ -325,9 +359,9 @@ export default function CardForm() {
           <div className="flex gap-1.5 bg-zinc-100 p-1 rounded-xl mb-6 overflow-x-auto">
             {[
               { id: 'basic', label: '1. Identity & Photos' },
-              { id: 'theme', label: '2. Profile Background' },
-              { id: 'links', label: `3. Action Icons (${form.custom_links.length})` },
-              { id: 'contact', label: '4. Socials & Extras' },
+              { id: 'links', label: `2. Icons & Links (${form.custom_links.length})` },
+              { id: 'theme', label: '3. Design & Theme' },
+              { id: 'extras', label: '4. Offerings & Gallery' },
             ].map((t) => (
               <button
                 type="button"
@@ -411,6 +445,22 @@ export default function CardForm() {
                   ))}
                 </div>
 
+                {/* Direct Contact Fields for vCard & Quick Call/WhatsApp */}
+                <div className="grid sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-zinc-700">Phone (Call + vCard)</label>
+                    <input value={form.phone} onChange={(e) => updateField('phone', e.target.value)} placeholder="+919876543210" className="mt-1 w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-zinc-700">WhatsApp (91 + 10 digits)</label>
+                    <input value={form.whatsapp} onChange={(e) => updateField('whatsapp', e.target.value)} placeholder="919876543210" className="mt-1 w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-zinc-700">Email (Mail + vCard)</label>
+                    <input type="email" value={form.email} onChange={(e) => updateField('email', e.target.value)} placeholder="name@brand.com" className="mt-1 w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
+                  </div>
+                </div>
+
                 <div>
                   <label className="block text-sm font-medium text-zinc-700">Short Tagline / Bio</label>
                   <textarea
@@ -424,14 +474,120 @@ export default function CardForm() {
               </>
             )}
 
-            {/* TAB 2: Profile Background Color, Pattern & Accent Color */}
+            {/* TAB 2: Unified Custom Icon Links (Replaces all separate social URL inputs) */}
+            {activeTab === 'links' && (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-bold text-zinc-900">Social & Custom Icon Links</h2>
+                    <p className="text-xs text-zinc-500">Icons & brand colors match automatically based on the name or URL you enter</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => addCustomLink()}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-950 px-3.5 py-2 text-xs font-semibold text-white hover:bg-zinc-800"
+                  >
+                    <Plus className="w-4 h-4" /> Add Icon
+                  </button>
+                </div>
+
+                <div className="bg-zinc-50 p-3 rounded-xl border border-zinc-200">
+                  <p className="text-[11px] font-semibold uppercase text-zinc-500 mb-2">One-Tap Add:</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {QUICK_PRESETS.map((preset, i) => (
+                      <button
+                        type="button"
+                        key={i}
+                        onClick={() => addCustomLink(preset)}
+                        className="text-xs bg-white border border-zinc-200 hover:border-zinc-400 px-2.5 py-1 rounded-full text-zinc-700 font-medium"
+                      >
+                        + {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {form.custom_links.length === 0 ? (
+                  <div className="text-center py-10 bg-zinc-50 rounded-xl border border-dashed border-zinc-300">
+                    <Link2 className="w-6 h-6 text-zinc-400 mx-auto mb-1.5" />
+                    <p className="text-sm font-medium text-zinc-600">No social or custom icons added yet</p>
+                    <p className="text-xs text-zinc-400 mt-0.5">Tap any quick preset above or click "+ Add Icon"</p>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {form.custom_links.map((item, idx) => {
+                      const detectedKey = detectBrandIconKey(item.icon, item.label, item.url)
+                      const brand = BRAND_ICONS[detectedKey] || BRAND_ICONS.link
+                      const PreviewBrandIcon = brand.icon
+                      return (
+                        <div key={idx} className="p-3.5 rounded-xl border border-zinc-200 bg-zinc-50 space-y-2.5">
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-2">
+                              <span className="w-6 h-6 rounded-lg bg-white border border-zinc-200 flex items-center justify-center">
+                                <PreviewBrandIcon
+                                  className="w-3.5 h-3.5"
+                                  fill={detectedKey === 'review' ? brand.color : 'none'}
+                                  style={{ color: brand.color }}
+                                />
+                              </span>
+                              <span className="text-xs font-bold text-zinc-600">Icon #{idx + 1}</span>
+                            </div>
+                            <div className="flex items-center gap-1">
+                              <button type="button" onClick={() => moveCustomLink(idx, -1)} disabled={idx === 0} className="p-1 text-zinc-500 disabled:opacity-30"><ArrowUp className="w-3.5 h-3.5" /></button>
+                              <button type="button" onClick={() => moveCustomLink(idx, 1)} disabled={idx === form.custom_links.length - 1} className="p-1 text-zinc-500 disabled:opacity-30"><ArrowDown className="w-3.5 h-3.5" /></button>
+                              <button type="button" onClick={() => removeCustomLink(idx)} className="p-1 text-red-500"><Trash2 className="w-3.5 h-3.5" /></button>
+                            </div>
+                          </div>
+                          <div className="grid sm:grid-cols-2 gap-2.5">
+                            <input
+                              required
+                              value={item.label}
+                              onChange={(e) => updateCustomLink(idx, 'label', e.target.value)}
+                              placeholder="Name (e.g., Instagram, Reviews, Menu)"
+                              className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm"
+                            />
+                            <select
+                              value={item.icon || 'auto'}
+                              onChange={(e) => updateCustomLink(idx, 'icon', e.target.value)}
+                              className="w-full rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-sm"
+                            >
+                              {ICON_CHOICES.map((ic) => (
+                                <option key={ic.id} value={ic.id}>{ic.label}</option>
+                              ))}
+                            </select>
+                          </div>
+                          <input
+                            required
+                            value={item.url}
+                            onChange={(e) => updateCustomLink(idx, 'url', e.target.value)}
+                            placeholder="https://..."
+                            className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm font-mono"
+                          />
+                          <label className="inline-flex items-center gap-2 text-xs text-zinc-700 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={!!item.highlight}
+                              onChange={(e) => updateCustomLink(idx, 'highlight', e.target.checked)}
+                              className="rounded accent-zinc-950"
+                            />
+                            Highlight icon tile with Brand Color
+                          </label>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* TAB 3: Streamlined 5 Designer Themes + Custom Colors */}
             {activeTab === 'theme' && (
               <div className="space-y-6">
                 <div>
                   <label className="flex items-center gap-1.5 text-xs font-bold uppercase text-zinc-500 mb-2.5">
-                    <Sparkles className="w-3.5 h-3.5" /> One-Click Profile Themes
+                    <Sparkles className="w-3.5 h-3.5" /> Curated Designer Themes
                   </label>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
                     {THEME_PRESETS.map((preset) => {
                       const active =
                         safeBg === preset.bg_color &&
@@ -442,27 +598,27 @@ export default function CardForm() {
                           type="button"
                           key={preset.id}
                           onClick={() => applyThemePreset(preset)}
-                          className={`p-2.5 rounded-xl border text-left transition ${
+                          className={`p-2 rounded-xl border text-center transition ${
                             active ? 'border-zinc-950 ring-2 ring-zinc-950/20' : 'border-zinc-200 hover:border-zinc-400'
                           }`}
                         >
                           <div
                             style={getBackgroundStyle(preset.bg_color, preset.bg_pattern, preset.theme_color)}
-                            className="h-10 rounded-lg mb-2 flex items-center justify-center border border-black/10"
+                            className="h-12 rounded-lg mb-1.5 flex items-center justify-center border border-black/10"
                           >
                             <span
                               style={{ backgroundColor: preset.theme_color }}
                               className="w-4 h-4 rounded-full border border-white shadow"
                             />
                           </div>
-                          <p className="text-xs font-semibold text-zinc-900 truncate">{preset.name}</p>
+                          <p className="text-[11px] font-semibold text-zinc-900 truncate">{preset.name}</p>
                         </button>
                       )
                     })}
                   </div>
                 </div>
 
-                <div className="grid sm:grid-cols-2 gap-4 pt-2 border-t border-zinc-100">
+                <div className="grid sm:grid-cols-2 gap-4 pt-3 border-t border-zinc-100">
                   <div>
                     <label className="block text-xs font-bold uppercase text-zinc-500 mb-2">
                       Profile Background Color
@@ -477,7 +633,6 @@ export default function CardForm() {
                       <input
                         value={form.bg_color}
                         onChange={(e) => updateField('bg_color', e.target.value)}
-                        placeholder="#09090b"
                         className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-xs font-mono"
                       />
                     </div>
@@ -485,7 +640,7 @@ export default function CardForm() {
 
                   <div>
                     <label className="block text-xs font-bold uppercase text-zinc-500 mb-2">
-                      Brand Button & Highlight Color
+                      Accent & Save Button Color
                     </label>
                     <div className="flex items-center gap-2">
                       <input
@@ -497,7 +652,6 @@ export default function CardForm() {
                       <input
                         value={form.theme_color}
                         onChange={(e) => updateField('theme_color', e.target.value)}
-                        placeholder="#2563eb"
                         className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-xs font-mono"
                       />
                     </div>
@@ -506,7 +660,7 @@ export default function CardForm() {
 
                 <div>
                   <label className="block text-xs font-bold uppercase text-zinc-500 mb-2">
-                    Profile Background Pattern
+                    Profile Pattern
                   </label>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {BG_PATTERNS.map((pat) => (
@@ -532,142 +686,13 @@ export default function CardForm() {
               </div>
             )}
 
-            {activeTab === 'links' && (
-              <div className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h2 className="text-sm font-bold text-zinc-900">Custom Icon Links</h2>
-                    <p className="text-xs text-zinc-500">Appear as compact social-style icons on the profile (Menu, Reviews, PDF, etc.)</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => addCustomLink()}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-950 px-3.5 py-2 text-xs font-semibold text-white hover:bg-zinc-800"
-                  >
-                    <Plus className="w-4 h-4" /> Add Icon Link
-                  </button>
-                </div>
-
-                <div className="bg-zinc-50 p-3 rounded-xl border border-zinc-200">
-                  <p className="text-[11px] font-semibold uppercase text-zinc-500 mb-2">Quick Add:</p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {QUICK_PRESETS.map((preset, i) => (
-                      <button
-                        type="button"
-                        key={i}
-                        onClick={() => addCustomLink(preset)}
-                        className="text-xs bg-white border border-zinc-200 hover:border-zinc-400 px-2.5 py-1 rounded-full text-zinc-700 font-medium"
-                      >
-                        + {preset.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {form.custom_links.length === 0 ? (
-                  <div className="text-center py-10 bg-zinc-50 rounded-xl border border-dashed border-zinc-300">
-                    <Link2 className="w-6 h-6 text-zinc-400 mx-auto mb-1.5" />
-                    <p className="text-sm font-medium text-zinc-600">No custom icons added yet</p>
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    {form.custom_links.map((item, idx) => (
-                      <div key={idx} className="p-3.5 rounded-xl border border-zinc-200 bg-zinc-50 space-y-2.5">
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-bold text-zinc-500">Icon #{idx + 1}</span>
-                          <div className="flex items-center gap-1">
-                            <button type="button" onClick={() => moveCustomLink(idx, -1)} disabled={idx === 0} className="p-1 text-zinc-500 disabled:opacity-30"><ArrowUp className="w-3.5 h-3.5" /></button>
-                            <button type="button" onClick={() => moveCustomLink(idx, 1)} disabled={idx === form.custom_links.length - 1} className="p-1 text-zinc-500 disabled:opacity-30"><ArrowDown className="w-3.5 h-3.5" /></button>
-                            <button type="button" onClick={() => removeCustomLink(idx)} className="p-1 text-red-500"><Trash2 className="w-3.5 h-3.5" /></button>
-                          </div>
-                        </div>
-                        <div className="grid sm:grid-cols-2 gap-2.5">
-                          <input
-                            required
-                            value={item.label}
-                            onChange={(e) => updateCustomLink(idx, 'label', e.target.value)}
-                            placeholder="Short Icon Label (e.g., Menu)"
-                            className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm"
-                          />
-                          <select
-                            value={item.icon || 'link'}
-                            onChange={(e) => updateCustomLink(idx, 'icon', e.target.value)}
-                            className="w-full rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-sm"
-                          >
-                            {LINK_ICONS.map((ic) => (
-                              <option key={ic.id} value={ic.id}>{ic.label}</option>
-                            ))}
-                          </select>
-                        </div>
-                        <input
-                          required
-                          value={item.url}
-                          onChange={(e) => updateCustomLink(idx, 'url', e.target.value)}
-                          placeholder="https://..."
-                          className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm font-mono"
-                        />
-                        <label className="inline-flex items-center gap-2 text-xs text-zinc-700 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={!!item.highlight}
-                            onChange={(e) => updateCustomLink(idx, 'highlight', e.target.checked)}
-                            className="rounded accent-zinc-950"
-                          />
-                          Fill icon tile with Brand Color
-                        </label>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {activeTab === 'contact' && (
+            {/* TAB 4: Address, Hours, Offerings & Gallery */}
+            {activeTab === 'extras' && (
               <div className="space-y-6">
                 <div className="grid sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm font-medium text-zinc-700">Phone Number</label>
-                    <input value={form.phone} onChange={(e) => updateField('phone', e.target.value)} placeholder="+919876543210" className="mt-1 w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-zinc-700">WhatsApp (91 + 10 digits)</label>
-                    <input value={form.whatsapp} onChange={(e) => updateField('whatsapp', e.target.value)} placeholder="919876543210" className="mt-1 w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-zinc-700">Email</label>
-                    <input type="email" value={form.email} onChange={(e) => updateField('email', e.target.value)} className="mt-1 w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-zinc-700">Website</label>
-                    <input value={form.website} onChange={(e) => updateField('website', e.target.value)} placeholder="https://..." className="mt-1 w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-zinc-700">Instagram URL</label>
-                    <input value={form.instagram} onChange={(e) => updateField('instagram', e.target.value)} className="mt-1 w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-zinc-700">LinkedIn URL</label>
-                    <input value={form.linkedin} onChange={(e) => updateField('linkedin', e.target.value)} className="mt-1 w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-zinc-700">YouTube URL</label>
-                    <input value={form.youtube} onChange={(e) => updateField('youtube', e.target.value)} className="mt-1 w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-zinc-700">Facebook URL</label>
-                    <input value={form.facebook} onChange={(e) => updateField('facebook', e.target.value)} className="mt-1 w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-zinc-700">UPI ID</label>
-                    <input value={form.upi_id} onChange={(e) => updateField('upi_id', e.target.value)} placeholder="merchant@okicici" className="mt-1 w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-zinc-700">Google Maps URL</label>
-                    <input value={form.maps_url} onChange={(e) => updateField('maps_url', e.target.value)} placeholder="https://maps.google.com/..." className="mt-1 w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
-                  </div>
-                  <div>
                     <label className="block text-sm font-medium text-zinc-700">Address (Optional)</label>
-                    <input value={form.address} onChange={(e) => updateField('address', e.target.value)} className="mt-1 w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
+                    <input value={form.address} onChange={(e) => updateField('address', e.target.value)} placeholder="Model Town, Jalandhar" className="mt-1 w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-zinc-700">Timings (Optional)</label>
@@ -721,7 +746,7 @@ export default function CardForm() {
           </form>
         </div>
 
-        {/* Live Full-Screen App Phone Preview */}
+        {/* Live Full-Screen Profile Preview with Real Brand Icons */}
         <div className="lg:col-span-5 sticky top-20">
           <div className="flex items-center justify-center gap-1.5 text-xs font-semibold text-zinc-500 mb-2">
             <Smartphone className="w-3.5 h-3.5" /> Live Full-Screen Profile Preview
@@ -760,25 +785,46 @@ export default function CardForm() {
                   {form.bio && <p className="text-[11px] opacity-65 mt-1.5 line-clamp-2">{form.bio}</p>}
                 </div>
 
-                {/* Compact Social-Style Icon Preview */}
+                {/* Live Auto-Matched Brand Icon Grid */}
                 <div className="px-4 mt-4 grid grid-cols-4 gap-2">
-                  {(form.custom_links.length > 0 ? form.custom_links : [{ label: 'Call' }, { label: 'WhatsApp' }, { label: 'Instagram' }, { label: 'Website' }]).slice(0, 8).map((lk, i) => (
-                    <div key={i} className="flex flex-col items-center">
-                      <div
-                        style={lk.highlight ? { backgroundColor: safeAccent, color: previewText } : {}}
-                        className={`w-11 h-11 rounded-xl border flex items-center justify-center ${
-                          lk.highlight ? 'border-transparent' : previewLight ? 'bg-black/5 border-black/10' : 'bg-white/10 border-white/10'
-                        }`}
-                      >
-                        <Globe className="w-4 h-4" />
-                      </div>
-                      <span className="text-[9px] mt-1 truncate w-full text-center opacity-80">{lk.label || 'Link'}</span>
-                    </div>
-                  ))}
+                  {(previewIcons.length > 0
+                    ? previewIcons
+                    : [
+                        { label: 'Call', key: 'phone' },
+                        { label: 'WhatsApp', key: 'whatsapp' },
+                        { label: 'Instagram', key: 'instagram' },
+                        { label: 'Reviews', key: 'review' },
+                      ]
+                  )
+                    .slice(0, 8)
+                    .map((lk, i) => {
+                      const brand = BRAND_ICONS[lk.key] || BRAND_ICONS.link
+                      const Icon = brand.icon
+                      return (
+                        <div key={i} className="flex flex-col items-center">
+                          <div
+                            style={lk.highlight ? { backgroundColor: safeAccent } : {}}
+                            className={`w-11 h-11 rounded-xl border flex items-center justify-center ${
+                              lk.highlight
+                                ? 'border-transparent'
+                                : previewLight
+                                ? 'bg-black/5 border-black/10'
+                                : 'bg-white/10 border-white/10'
+                            }`}
+                          >
+                            <Icon
+                              className="w-4 h-4"
+                              fill={lk.key === 'review' && !lk.highlight ? brand.color : 'none'}
+                              style={lk.highlight ? { color: previewText } : { color: brand.color }}
+                            />
+                          </div>
+                          <span className="text-[9px] mt-1 truncate w-full text-center opacity-80">{lk.label}</span>
+                        </div>
+                      )
+                    })}
                 </div>
               </div>
 
-              {/* Sticky Bottom Bar Preview: Share Left, Save Contact Bottom-Right */}
               <div
                 className={`px-4 py-2.5 border-t flex items-center justify-between ${
                   previewLight ? 'bg-white/80 border-black/10' : 'bg-black/60 border-white/10'
