@@ -5,11 +5,17 @@ import {
   Loader2, ArrowUp, ArrowDown, Link2
 } from 'lucide-react'
 import { supabase } from '../supabaseClient'
+import { BG_PATTERNS, getBackgroundStyle, isLightHex } from '../utils/bgPatterns'
 
-const TEMPLATES = [
-  { id: 'classic', name: 'Classic White', desc: 'Clean daylight profile' },
-  { id: 'dark', name: 'Matte Black', desc: 'Sleek dark luxury look' },
-  { id: 'glass', name: 'Brand Gradient', desc: 'Full-screen color glow' },
+const BG_COLOR_SWATCHES = [
+  '#09090b', // Matte Black
+  '#0f172a', // Deep Navy
+  '#1e1b4b', // Royal Indigo
+  '#14532d', // Emerald Dark
+  '#450a0a', // Burgundy Dark
+  '#f4f4f5', // Soft Light Gray
+  '#ffffff', // Pure White
+  '#fef3c7', // Warm Cream
 ]
 
 const LINK_ICONS = [
@@ -32,14 +38,46 @@ const QUICK_PRESETS = [
   { label: 'Book Appointment', icon: 'booking', url: 'https://' },
 ]
 
+// Fast browser-side image compression for instant uploads & fast mobile loading
+function compressImage(file, maxWidth = 1200, quality = 0.82) {
+  return new Promise((resolve) => {
+    if (!file.type.startsWith('image/') || file.type === 'image/gif') {
+      return resolve(file)
+    }
+    const img = new Image()
+    const url = URL.createObjectURL(file)
+    img.onload = () => {
+      URL.revokeObjectURL(url)
+      let { width, height } = img
+      if (width > maxWidth) {
+        height = Math.round((height * maxWidth) / width)
+        width = maxWidth
+      }
+      const canvas = document.createElement('canvas')
+      canvas.width = width
+      canvas.height = height
+      const ctx = canvas.getContext('2d')
+      ctx.drawImage(img, 0, 0, width, height)
+      canvas.toBlob(
+        (blob) => resolve(blob || file),
+        file.type === 'image/png' ? 'image/png' : 'image/jpeg',
+        quality
+      )
+    }
+    img.onerror = () => resolve(file)
+    img.src = url
+  })
+}
+
 export default function CardForm() {
   const { id } = useParams()
   const navigate = useNavigate()
   const [activeTab, setActiveTab] = useState('basic')
   const [form, setForm] = useState({
     slug: '',
-    template: 'dark',
-    theme_color: '#18181b',
+    theme_color: '#2563eb',
+    bg_color: '#09090b',
+    bg_pattern: 'dots',
     avatar_url: '',
     banner_url: '',
     logo_url: '',
@@ -62,7 +100,6 @@ export default function CardForm() {
     custom_links: [],
     services: [],
     gallery: [],
-    enable_lead_form: false,
   })
   const [saving, setSaving] = useState(false)
   const [uploadingField, setUploadingField] = useState('')
@@ -75,6 +112,8 @@ export default function CardForm() {
           setForm((prev) => ({
             ...prev,
             ...data,
+            bg_color: data.bg_color || '#09090b',
+            bg_pattern: data.bg_pattern || 'none',
             custom_links: Array.isArray(data.custom_links) ? data.custom_links : [],
             services: Array.isArray(data.services) ? data.services : [],
             gallery: Array.isArray(data.gallery) ? data.gallery : [],
@@ -84,18 +123,19 @@ export default function CardForm() {
     }
   }, [id])
 
-  const uploadFileToSupabase = async (file) => {
-    const cleanExt = (file.name.split('.').pop() || 'png').toLowerCase().replace(/[^a-z0-9]/g, '')
+  const uploadFileToSupabase = async (file, maxWidth = 1200) => {
+    const compressed = await compressImage(file, maxWidth, 0.82)
+    const cleanExt = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '')
     const filePath = `cards/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${cleanExt}`
 
     const { error: uploadError } = await supabase.storage
       .from('card-assets')
-      .upload(filePath, file, { cacheControl: '3600', upsert: true })
+      .upload(filePath, compressed, { cacheControl: '31536000', upsert: true })
 
     if (uploadError) throw uploadError
 
     const { data } = supabase.storage.from('card-assets').getPublicUrl(filePath)
-    return `${data.publicUrl}?t=${Date.now()}`
+    return data.publicUrl
   }
 
   const handleImageUpload = async (e, field) => {
@@ -105,7 +145,8 @@ export default function CardForm() {
     setError('')
 
     try {
-      const publicUrl = await uploadFileToSupabase(file)
+      const maxW = field === 'avatar_url' ? 600 : 1200
+      const publicUrl = await uploadFileToSupabase(file, maxW)
       setForm((prev) => ({ ...prev, [field]: publicUrl }))
     } catch (err) {
       setError(`Image upload error: ${err.message}`)
@@ -124,7 +165,7 @@ export default function CardForm() {
     try {
       const uploadedUrls = []
       for (const file of files.slice(0, 6)) {
-        const url = await uploadFileToSupabase(file)
+        const url = await uploadFileToSupabase(file, 1000)
         uploadedUrls.push(url)
       }
       setForm((prev) => ({ ...prev, gallery: [...prev.gallery, ...uploadedUrls] }))
@@ -224,6 +265,7 @@ export default function CardForm() {
       ...form,
       slug: cleanSlug,
       custom_links: cleanedLinks,
+      enable_lead_form: false,
       seller_id: user.id,
     }
 
@@ -233,10 +275,18 @@ export default function CardForm() {
 
     setSaving(false)
     if (dbError) setError(dbError.message)
-    else navigate('/dashboard')
+    else {
+      try {
+        localStorage.removeItem(`vcard_cache_${cleanSlug}`)
+      } catch {}
+      navigate('/dashboard')
+    }
   }
 
   const updateField = (key, value) => setForm({ ...form, [key]: value })
+
+  const previewLight = isLightHex(form.bg_color)
+  const previewBgStyle = getBackgroundStyle(form.bg_color, form.bg_pattern, form.theme_color)
 
   return (
     <div className="min-h-screen bg-zinc-100">
@@ -245,7 +295,7 @@ export default function CardForm() {
           <h1 className="text-lg font-bold text-zinc-900">
             {id ? 'Edit Digital Card' : 'New Digital Card'}
           </h1>
-          <p className="text-xs text-zinc-500">Clean vKardz-style profile with instant dynamic QR</p>
+          <p className="text-xs text-zinc-500">Custom background colors, patterns & instant dynamic QR</p>
         </div>
         <div className="flex items-center gap-3">
           <Link to="/dashboard" className="px-3.5 py-2 text-sm text-zinc-600 hover:text-zinc-900">
@@ -267,10 +317,10 @@ export default function CardForm() {
 
           <div className="flex gap-1.5 bg-zinc-100 p-1 rounded-xl mb-6 overflow-x-auto">
             {[
-              { id: 'basic', label: '1. Profile & Photos' },
-              { id: 'links', label: `2. Custom Links (${form.custom_links.length})` },
-              { id: 'contact', label: '3. Socials & Contact' },
-              { id: 'services', label: '4. Extras' },
+              { id: 'basic', label: '1. Identity & Photos' },
+              { id: 'theme', label: '2. Background & Style' },
+              { id: 'links', label: `3. Custom Links (${form.custom_links.length})` },
+              { id: 'contact', label: '4. Socials & Extras' },
             ].map((t) => (
               <button
                 type="button"
@@ -288,32 +338,6 @@ export default function CardForm() {
           <form onSubmit={handleSave} className="space-y-5">
             {activeTab === 'basic' && (
               <>
-                <div>
-                  <label className="block text-xs font-semibold uppercase text-zinc-500 mb-2">Card Appearance</label>
-                  <div className="grid sm:grid-cols-3 gap-2.5">
-                    {TEMPLATES.map((tpl) => (
-                      <button
-                        type="button"
-                        key={tpl.id}
-                        onClick={() => updateField('template', tpl.id)}
-                        className={`p-3 rounded-xl border text-left transition ${
-                          form.template === tpl.id
-                            ? 'border-zinc-950 bg-zinc-950 text-white'
-                            : 'border-zinc-200 hover:border-zinc-400'
-                        }`}
-                      >
-                        <div className="flex justify-between items-center font-semibold text-xs">
-                          {tpl.name}
-                          {form.template === tpl.id && <Check className="w-3.5 h-3.5" />}
-                        </div>
-                        <p className={`text-[11px] mt-1 ${form.template === tpl.id ? 'text-zinc-300' : 'text-zinc-500'}`}>
-                          {tpl.desc}
-                        </p>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
                 <div className="grid sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-sm font-medium text-zinc-700">Client Name *</label>
@@ -337,21 +361,14 @@ export default function CardForm() {
                   </div>
                 </div>
 
-                <div className="grid sm:grid-cols-3 gap-3">
+                <div className="grid sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-sm font-medium text-zinc-700">Designation</label>
-                    <input value={form.job_title} onChange={(e) => updateField('job_title', e.target.value)} placeholder="Founder" className="mt-1 w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
+                    <input value={form.job_title} onChange={(e) => updateField('job_title', e.target.value)} placeholder="Founder / Director" className="mt-1 w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-zinc-700">Brand / Company</label>
                     <input value={form.company} onChange={(e) => updateField('company', e.target.value)} placeholder="Apex Studio" className="mt-1 w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-zinc-700">Accent Color</label>
-                    <div className="flex items-center gap-1.5 mt-1">
-                      <input type="color" value={form.theme_color} onChange={(e) => updateField('theme_color', e.target.value)} className="h-9 w-12 rounded border border-zinc-300 p-0.5 cursor-pointer" />
-                      <input value={form.theme_color} onChange={(e) => updateField('theme_color', e.target.value)} className="w-full rounded-xl border border-zinc-300 px-2 py-2 text-xs font-mono" />
-                    </div>
                   </div>
                 </div>
 
@@ -377,7 +394,7 @@ export default function CardForm() {
                       )}
                       <label className="inline-flex items-center justify-center gap-1.5 w-full rounded-lg bg-zinc-950 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 cursor-pointer">
                         {uploadingField === item.key ? (
-                          <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Uploading...</>
+                          <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Compressing...</>
                         ) : (
                           <><Upload className="w-3.5 h-3.5" /> {form[item.key] ? 'Replace' : 'Upload'}</>
                         )}
@@ -398,6 +415,90 @@ export default function CardForm() {
                   />
                 </div>
               </>
+            )}
+
+            {/* TAB 2: Full-Profile Background Color, Pattern & Accent Color */}
+            {activeTab === 'theme' && (
+              <div className="space-y-6">
+                <div>
+                  <label className="block text-xs font-bold uppercase text-zinc-500 mb-2">
+                    1. Full Page Background Color
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2.5 mb-3">
+                    {BG_COLOR_SWATCHES.map((hex) => (
+                      <button
+                        type="button"
+                        key={hex}
+                        onClick={() => updateField('bg_color', hex)}
+                        style={{ backgroundColor: hex }}
+                        className={`w-9 h-9 rounded-full border-2 transition ${
+                          form.bg_color.toLowerCase() === hex ? 'border-blue-500 scale-110 shadow' : 'border-zinc-300'
+                        }`}
+                        title={hex}
+                      />
+                    ))}
+                    <div className="flex items-center gap-1.5 ml-auto">
+                      <input
+                        type="color"
+                        value={form.bg_color}
+                        onChange={(e) => updateField('bg_color', e.target.value)}
+                        className="h-9 w-11 rounded-lg border border-zinc-300 p-0.5 cursor-pointer"
+                      />
+                      <input
+                        value={form.bg_color}
+                        onChange={(e) => updateField('bg_color', e.target.value)}
+                        className="w-24 rounded-lg border border-zinc-300 px-2.5 py-1.5 text-xs font-mono"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold uppercase text-zinc-500 mb-2">
+                    2. Background Pattern Overlay
+                  </label>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                    {BG_PATTERNS.map((pat) => (
+                      <button
+                        type="button"
+                        key={pat.id}
+                        onClick={() => updateField('bg_pattern', pat.id)}
+                        className={`p-3 rounded-xl border text-left transition flex items-center gap-2.5 ${
+                          form.bg_pattern === pat.id
+                            ? 'border-zinc-950 bg-zinc-950 text-white'
+                            : 'border-zinc-200 hover:border-zinc-400'
+                        }`}
+                      >
+                        <div
+                          style={getBackgroundStyle(form.bg_color, pat.id, form.theme_color)}
+                          className="w-8 h-8 rounded-lg border border-white/20 shrink-0"
+                        />
+                        <span className="text-xs font-semibold">{pat.name}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold uppercase text-zinc-500 mb-2">
+                    3. Brand Button & Highlight Color
+                  </label>
+                  <div className="flex items-center gap-2.5">
+                    <input
+                      type="color"
+                      value={form.theme_color}
+                      onChange={(e) => updateField('theme_color', e.target.value)}
+                      className="h-10 w-14 rounded-lg border border-zinc-300 p-0.5 cursor-pointer"
+                    />
+                    <input
+                      value={form.theme_color}
+                      onChange={(e) => updateField('theme_color', e.target.value)}
+                      className="w-32 rounded-xl border border-zinc-300 px-3 py-2 text-xs font-mono"
+                    />
+                    <span className="text-xs text-zinc-500">Used for Save Contact button, badges & spotlight glow</span>
+                  </div>
+                </div>
+              </div>
             )}
 
             {activeTab === 'links' && (
@@ -481,7 +582,7 @@ export default function CardForm() {
                             onChange={(e) => updateCustomLink(idx, 'highlight', e.target.checked)}
                             className="rounded accent-zinc-950"
                           />
-                          Highlight button in Accent Color
+                          Highlight button in Brand Color
                         </label>
                       </div>
                     ))}
@@ -491,60 +592,59 @@ export default function CardForm() {
             )}
 
             {activeTab === 'contact' && (
-              <div className="grid sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-zinc-700">Phone Number</label>
-                  <input value={form.phone} onChange={(e) => updateField('phone', e.target.value)} placeholder="+919876543210" className="mt-1 w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-zinc-700">WhatsApp (91 + 10 digits)</label>
-                  <input value={form.whatsapp} onChange={(e) => updateField('whatsapp', e.target.value)} placeholder="919876543210" className="mt-1 w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-zinc-700">Email</label>
-                  <input type="email" value={form.email} onChange={(e) => updateField('email', e.target.value)} className="mt-1 w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-zinc-700">Website</label>
-                  <input value={form.website} onChange={(e) => updateField('website', e.target.value)} placeholder="https://..." className="mt-1 w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-zinc-700">Instagram URL</label>
-                  <input value={form.instagram} onChange={(e) => updateField('instagram', e.target.value)} className="mt-1 w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-zinc-700">LinkedIn URL</label>
-                  <input value={form.linkedin} onChange={(e) => updateField('linkedin', e.target.value)} className="mt-1 w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-zinc-700">YouTube URL</label>
-                  <input value={form.youtube} onChange={(e) => updateField('youtube', e.target.value)} className="mt-1 w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-zinc-700">Facebook URL</label>
-                  <input value={form.facebook} onChange={(e) => updateField('facebook', e.target.value)} className="mt-1 w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-zinc-700">UPI ID</label>
-                  <input value={form.upi_id} onChange={(e) => updateField('upi_id', e.target.value)} placeholder="merchant@okicici" className="mt-1 w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-zinc-700">Google Maps URL</label>
-                  <input value={form.maps_url} onChange={(e) => updateField('maps_url', e.target.value)} placeholder="https://maps.google.com/..." className="mt-1 w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-zinc-700">Address (Optional)</label>
-                  <input value={form.address} onChange={(e) => updateField('address', e.target.value)} className="mt-1 w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-zinc-700">Timings (Optional)</label>
-                  <input value={form.business_hours} onChange={(e) => updateField('business_hours', e.target.value)} placeholder="Mon–Sat: 10 AM – 7 PM" className="mt-1 w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
-                </div>
-              </div>
-            )}
-
-            {activeTab === 'services' && (
               <div className="space-y-6">
+                <div className="grid sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-sm font-medium text-zinc-700">Phone Number</label>
+                    <input value={form.phone} onChange={(e) => updateField('phone', e.target.value)} placeholder="+919876543210" className="mt-1 w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-zinc-700">WhatsApp (91 + 10 digits)</label>
+                    <input value={form.whatsapp} onChange={(e) => updateField('whatsapp', e.target.value)} placeholder="919876543210" className="mt-1 w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-zinc-700">Email</label>
+                    <input type="email" value={form.email} onChange={(e) => updateField('email', e.target.value)} className="mt-1 w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-zinc-700">Website</label>
+                    <input value={form.website} onChange={(e) => updateField('website', e.target.value)} placeholder="https://..." className="mt-1 w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-zinc-700">Instagram URL</label>
+                    <input value={form.instagram} onChange={(e) => updateField('instagram', e.target.value)} className="mt-1 w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-zinc-700">LinkedIn URL</label>
+                    <input value={form.linkedin} onChange={(e) => updateField('linkedin', e.target.value)} className="mt-1 w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-zinc-700">YouTube URL</label>
+                    <input value={form.youtube} onChange={(e) => updateField('youtube', e.target.value)} className="mt-1 w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-zinc-700">Facebook URL</label>
+                    <input value={form.facebook} onChange={(e) => updateField('facebook', e.target.value)} className="mt-1 w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-zinc-700">UPI ID</label>
+                    <input value={form.upi_id} onChange={(e) => updateField('upi_id', e.target.value)} placeholder="merchant@okicici" className="mt-1 w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-zinc-700">Google Maps URL</label>
+                    <input value={form.maps_url} onChange={(e) => updateField('maps_url', e.target.value)} placeholder="https://maps.google.com/..." className="mt-1 w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-zinc-700">Address (Optional)</label>
+                    <input value={form.address} onChange={(e) => updateField('address', e.target.value)} className="mt-1 w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-zinc-700">Timings (Optional)</label>
+                    <input value={form.business_hours} onChange={(e) => updateField('business_hours', e.target.value)} placeholder="Mon–Sat: 10 AM – 7 PM" className="mt-1 w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
+                  </div>
+                </div>
+
+                {/* Featured Offerings */}
                 <div>
                   <div className="flex items-center justify-between mb-2">
                     <label className="text-sm font-semibold text-zinc-800">Featured Offerings / Price List</label>
@@ -566,6 +666,7 @@ export default function CardForm() {
                   </div>
                 </div>
 
+                {/* Photo Gallery */}
                 <div>
                   <div className="flex items-center justify-between mb-2">
                     <label className="text-sm font-semibold text-zinc-800">Photo Gallery</label>
@@ -586,8 +687,78 @@ export default function CardForm() {
                     </div>
                   )}
                 </div>
+              </div>
+            )}
+          </form>
+        </div>
 
-                <label className="flex items-center justify-between p-4 bg-zinc-50 rounded-xl border border-zinc-200 cursor-pointer">
-                  <div>
-                    <p className="text-sm font-semibold text-zinc-800">Show "Exchange Contact" Button</p>
-                    <p className="text-xs text-zinc-500">Adds a popup button next to Save Contact (off by default for
+        {/* Live Phone Preview with Full Background Color + Pattern */}
+        <div className="lg:col-span-5 sticky top-20">
+          <div className="flex items-center justify-center gap-1.5 text-xs font-semibold text-zinc-500 mb-2">
+            <Smartphone className="w-3.5 h-3.5" /> Live Mobile Preview
+          </div>
+          <div
+            style={previewBgStyle}
+            className="mx-auto w-[330px] p-3 rounded-[2.4rem] border-[8px] border-zinc-950 shadow-2xl overflow-hidden transition-all"
+          >
+            <div
+              className={`rounded-[1.6rem] max-h-[580px] overflow-y-auto border ${
+                previewLight ? 'bg-white/95 text-zinc-900 border-black/10' : 'bg-zinc-900/90 text-white border-white/10'
+              }`}
+            >
+              <div style={{ backgroundColor: form.theme_color }} className="h-28 relative overflow-hidden">
+                {form.banner_url && <img src={form.banner_url} alt="Cover" className="w-full h-full object-cover" />}
+                {form.logo_url && <img src={form.logo_url} alt="Logo" className="absolute top-2.5 left-2.5 h-7 w-auto object-contain bg-white/95 rounded-lg px-2 py-0.5 shadow" />}
+              </div>
+
+              <div className="px-4 pb-6 text-center -mt-10 relative z-10">
+                {form.avatar_url ? (
+                  <img
+                    src={form.avatar_url}
+                    alt="Avatar"
+                    className={`w-20 h-20 mx-auto rounded-full object-cover border-4 shadow ${
+                      previewLight ? 'border-white bg-white' : 'border-zinc-900 bg-zinc-900'
+                    }`}
+                  />
+                ) : (
+                  <div
+                    style={{ backgroundColor: form.theme_color }}
+                    className={`w-20 h-20 mx-auto rounded-full border-4 shadow flex items-center justify-center text-2xl font-bold text-white ${
+                      previewLight ? 'border-white' : 'border-zinc-900'
+                    }`}
+                  >
+                    {(form.full_name || 'A').charAt(0)}
+                  </div>
+                )}
+                <h3 className="mt-2 font-bold text-base">{form.full_name || 'Client Name'}</h3>
+                <p className="text-xs opacity-75">{form.job_title || 'Designation'} {form.company ? `• ${form.company}` : ''}</p>
+                {form.bio && <p className="text-[11px] opacity-65 mt-1.5 line-clamp-2">{form.bio}</p>}
+
+                <div style={{ backgroundColor: form.theme_color }} className="mt-3 py-2 rounded-xl text-white text-xs font-semibold">
+                  Save Contact
+                </div>
+
+                {form.custom_links.length > 0 && (
+                  <div className="mt-3 space-y-1.5 text-left">
+                    {form.custom_links.map((lk, i) => (
+                      <div
+                        key={i}
+                        style={lk.highlight ? { backgroundColor: form.theme_color, color: '#fff' } : {}}
+                        className={`px-3 py-2 rounded-xl text-xs font-semibold flex justify-between items-center ${
+                          lk.highlight ? '' : previewLight ? 'bg-zinc-100 text-zinc-900' : 'bg-white/10 text-white'
+                        }`}
+                      >
+                        <span className="truncate">{lk.label || 'Custom Link'}</span>
+                        <span className="text-[10px] opacity-70">↗</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
